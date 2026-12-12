@@ -587,9 +587,6 @@
   .mg-actions {
     gap: 7px;
   }
-  .mg-actions .mg-btn {
-    margin-left: auto;
-  }
   .mg-title {
     margin-bottom: 14px;
   }
@@ -757,9 +754,30 @@
   background: #d6efff;
   color: #125279;
 }
-.mg-trip-mark.blocked {
-  background: #f2e2fb;
-  color: #703676;
+.mg-trip-mark.blocked,
+.mg-calendar .mg-dates button.trip-unavailable {
+  background: #eadcf5;
+  color: #632c70;
+}
+.mg-calendar .mg-dates button.trip-unavailable {
+  border-color: #c49bd5;
+}
+.mg-calendar .mg-dates button.trip-unavailable.blocked {
+  box-shadow: inset 0 -3px #d79b54;
+}
+.mg-calendar .mg-dates button.trip-unavailable.mine {
+  box-shadow: inset 0 -3px #ba4944;
+}
+.mg-save-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.match-page .mg-clear-busy {
+  color: #983b37;
 }
 .mg-busy-range {
   display: grid;
@@ -787,4 +805,20 @@
   margin-left: 7px;
   color: #194b3b;
   overflow-wrap: anywhere;
+}
+
+.match-page .mg-date-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 0;
+  padding: 10px 12px;
+}
+.mg-date-list summary {
+  padding: 2px 0;
+}
+.mg-date-list .mg-options {
+  max-height: 265px;
+  margin-top: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

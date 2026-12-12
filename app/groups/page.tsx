@@ -663,7 +663,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Idea>();
   const [inspected, setInspected] = useState('');
-  const [showAll, setShowAll] = useState(false);
   const me = group.members.find((m) => m.id === group.me);
   const owner = group.owner === me?.id;
   const dates = monthDates(month);
@@ -800,7 +799,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
       }
       return;
     }
-    if (!dates.slice(0, 4).includes(startDay)) setShowAll(true);
     setStart(startDay);
   }
   function change(offset: number) {
@@ -809,7 +807,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     setRange(undefined);
     setStart('');
     setInspected('');
-    setShowAll(false);
   }
   async function saveAvailability() {
     if (
@@ -922,6 +919,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 picked ? 'mine' : '',
                 people.length ? 'blocked' : '',
                 possible ? 'free' : '',
+                tripStatus === 'blocked' ? 'trip-unavailable' : '',
                 highlight ? 'range' : '',
                 day === today ? 'today' : '',
                 dragOver === day ? 'drop-target' : '',
@@ -958,7 +956,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                       {people.map((m) => m.name).join(', ')}
                     </span>
                   </>
-                ) : possible ? (
+                ) : possible && tripStatus !== 'blocked' ? (
                   <Check />
                 ) : null}
               </span>
@@ -1062,16 +1060,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                   {format(datePlus(range.day, range.length - 1))}
                 </small>
               )}
-              <button
-                type="button"
-                className="mg-text"
-                disabled={busy}
-                onClick={clearDayRange}
-              >
-                {range.length > 1
-                  ? t('기간 불가 표시 취소', 'Clear busy period')
-                  : t('불가 표시 취소', 'Clear busy day')}
-              </button>
             </div>
           )}
         </div>
@@ -1097,14 +1085,28 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               {t('되돌리기', 'Undo')}
             </button>
           )}
-          <button
-            className="mg-btn solid"
-            disabled={busy || !draft}
-            onClick={saveAvailability}
-          >
-            <Check />
-            {t('내 일정 저장', 'Save my availability')}
-          </button>
+          <div className="mg-save-actions">
+            {range?.day === inspected && range && (
+              <button
+                type="button"
+                className="mg-btn mg-clear-busy"
+                disabled={busy}
+                onClick={clearDayRange}
+              >
+                {range.length > 1
+                  ? t('기간 불가 표시 취소', 'Clear busy period')
+                  : t('불가 표시 취소', 'Clear busy day')}
+              </button>
+            )}
+            <button
+              className="mg-btn solid"
+              disabled={busy || !draft}
+              onClick={saveAvailability}
+            >
+              <Check />
+              {t('내 일정 저장', 'Save my availability')}
+            </button>
+          </div>
         </div>
       )}
       <div className="mg-members">
@@ -1248,7 +1250,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                   setEditing(undefined);
                   setSelected(id);
                   setStart('');
-                  setShowAll(false);
                 }}
               />
             )}
@@ -1306,7 +1307,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                         onClick={() => {
                           setSelected(i.id);
                           setStart('');
-                          setShowAll(false);
                           setDropError('');
                         }}
                       >
@@ -1359,7 +1359,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           </section>
           {idea && !editing && (
             <section className="mg-card mg-slots">
-              <h2>{t('가능한 출발일', 'Possible departures')}</h2>
+              <h2>{t('가능한 날짜', 'Available dates')}</h2>
               <p className="mg-hint">
                 {idea.title} · {duration(idea.nights, t)}
               </p>
@@ -1391,33 +1391,28 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                       )}
                     </p>
                   )}
-                  <div className="mg-options">
-                    {choices.slice(0, showAll ? undefined : 4).map((day) => (
-                      <button
-                        key={day}
-                        aria-pressed={start === day}
-                        onClick={() => setStart(start === day ? '' : day)}
-                      >
-                        {format(day)}
-                        {idea.nights > 0
-                          ? ' – ' + format(datePlus(day, idea.nights))
-                          : ''}
-                        {start === day ? <Check /> : <ChevronRight />}
-                      </button>
-                    ))}
-                  </div>
-                  {choices.length > 4 && (
-                    <button
-                      className="mg-text"
-                      onClick={() => setShowAll(!showAll)}
-                    >
-                      {showAll
-                        ? t('접기', 'Show less')
-                        : t(
-                            '출발일 ' + choices.length + '개 모두 보기',
-                            'All ' + choices.length + ' departures',
-                          )}
-                    </button>
+                  {choices.length > 0 && (
+                    <details key={idea.id + month} className="mg-date-list">
+                      <summary>
+                        {t('날짜 목록', 'Date list')}{' '}
+                        <span>({choices.length})</span>
+                      </summary>
+                      <div className="mg-options">
+                        {choices.map((day) => (
+                          <button
+                            key={day}
+                            aria-pressed={start === day}
+                            onClick={() => setStart(start === day ? '' : day)}
+                          >
+                            {format(day)}
+                            {idea.nights > 0
+                              ? ' – ' + format(datePlus(day, idea.nights))
+                              : ''}
+                            {start === day ? <Check /> : <ChevronRight />}
+                          </button>
+                        ))}
+                      </div>
+                    </details>
                   )}
                   <div ref={formAnchor}>
                     {start &&
