@@ -331,17 +331,10 @@ export default function GroupsPage() {
             {t('근데 우리 언제 감..?', 'So… when are we going?')}
           </span>
           {group?.me ? (
-            <div className="mg-header-actions">
-              <button className="mg-btn" onClick={share}>
-                <Copy />
-                {t('초대 링크', 'Copy invite')}
-              </button>
-              {group.profileProtected && (
-                <button className="mg-text" onClick={switchProfile}>
-                  {t('별명 전환', 'Switch nickname')}
-                </button>
-              )}
-            </div>
+            <button className="mg-btn" onClick={share}>
+              <Copy />
+              {t('초대 링크', 'Copy invite')}
+            </button>
           ) : (
             <span />
           )}
@@ -624,6 +617,7 @@ export default function GroupsPage() {
               send={send}
               busy={busy}
               en={language === 'en'}
+              switchProfile={switchProfile}
             />
           </>
         ) : null}
@@ -638,8 +632,9 @@ type BoardProps = {
   send: Send;
   busy: boolean;
   en: boolean;
+  switchProfile: () => void;
 };
-function Board({ group, t, send, busy, en }: BoardProps) {
+function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const today = koreaToday(),
     first = today.slice(0, 7);
   const [month, setMonth] = useState(first);
@@ -861,19 +856,8 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           </button>
         </p>
       )}
-      <div className="mg-calendar-tools">
-        <small>
-          {editingBusyDays
-            ? t(
-                '날짜를 누르면 불가 일정의 시작일로 지정해요.',
-                'Select the first day you are unavailable.',
-              )
-            : t(
-                '날짜를 누르면 그날의 일정이 보여요.',
-                'Select a date to see what is scheduled.',
-              )}
-        </small>
-        {me && (
+      {me && (
+        <div className="mg-calendar-tools">
           <button
             className="mg-btn"
             disabled={busy}
@@ -889,8 +873,8 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               ? t('날짜 고르기 종료', 'Exit availability mode')
               : t('안 되는 날짜 고르기', 'Mark busy dates')}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <div className="mg-dates">
         {(en
           ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -1124,12 +1108,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
       )}
       {me && (
         <div className="mg-actions">
-          <small>
-            {t(
-              '표시하지 않은 날은 가능한 날로 계산해요.',
-              'Unmarked days count as available.',
-            )}
-          </small>
           {draft && (
             <button
               className="mg-text"
@@ -1241,7 +1219,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
       {(group.groupPasswordSet || group.profileProtected) && (
         <div className="mg-credentials">
           {group.groupPasswordSet && (
-            <div>
+            <div className="mg-group-password">
               <strong>{t('모임 비밀번호', 'Group password')}</strong>
               {group.groupPassword ? (
                 <code>{group.groupPassword}</code>
@@ -1256,7 +1234,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
             </div>
           )}
           {group.profileProtected && (
-            <details>
+            <details className="mg-profile-password">
               <summary>
                 {t('내 별명 비밀번호 보기', 'Show my nickname password')}
               </summary>
@@ -1271,6 +1249,16 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 </small>
               )}
             </details>
+          )}
+          {group.profileProtected && (
+            <button
+              type="button"
+              className="mg-btn mg-switch-profile"
+              disabled={busy}
+              onClick={switchProfile}
+            >
+              {t('별명 전환', 'Switch nickname')}
+            </button>
           )}
         </div>
       )}
@@ -1936,7 +1924,7 @@ function GroupPasswords({
   send,
   busy,
   owner,
-}: Omit<BoardProps, 'en'> & { owner: boolean }) {
+}: Pick<BoardProps, 'group' | 't' | 'send' | 'busy'> & { owner: boolean }) {
   const [current, setCurrent] = useState('');
   const [profile, setProfile] = useState('');
   const [password, setPassword] = useState('');

@@ -427,9 +427,6 @@
   margin-top: 16px;
   flex-wrap: wrap;
 }
-.mg-actions small {
-  margin-right: auto;
-}
 .mg-members {
   margin-top: 22px;
   border-top: 1px solid var(--line);
@@ -709,16 +706,6 @@
   text-align: center;
 }
 
-.mg-header-actions {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
-  padding-block: 5px;
-}
-.mg-header-actions .mg-text {
-  text-align: right;
-}
-
 .mg-trip-key,
 .mg-credentials {
   display: flex;
@@ -758,14 +745,8 @@
 }
 .mg-calendar-tools {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
-}
-.mg-calendar-tools button {
-  margin-left: auto;
+  justify-content: flex-end;
+  margin: 8px 0;
 }
 .mg-trip-mark.blocked,
 .mg-calendar .mg-dates button.trip-unavailable {
@@ -803,15 +784,38 @@
 .mg-credentials {
   margin: -6px 0 18px;
   font-size: 13px;
+  gap: 8px;
+  align-items: flex-start;
 }
-.mg-credentials > * {
-  padding: 6px 11px;
+.match-page .mg-credentials > * {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 7px 11px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: white;
+  color: inherit;
+  font-size: inherit;
+  line-height: 20px;
 }
-.mg-credentials details {
+.mg-group-password {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 7px;
+}
+.mg-credentials .mg-group-password code {
+  margin-left: 0;
+}
+.match-page .mg-profile-password {
   margin: 0;
+}
+.match-page .mg-profile-password summary {
+  font-size: inherit;
+  color: inherit;
+}
+.match-page .mg-switch-profile:hover:enabled {
+  background: #edf7f1;
 }
 .mg-credentials code {
   display: inline-block;
