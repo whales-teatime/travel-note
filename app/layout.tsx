@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '여행을 떠나요 — 여행 동선 플래너',
+  title: '여행을 떠나요',
   description: '국내와 해외의 시간·장소·예상 경비를 지도 위에서 정리하는 여행 플래너',
   icons: {
     icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],

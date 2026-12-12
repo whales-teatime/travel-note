@@ -27,3 +27,8 @@ export const accessLogSchema = {
   table: 'access_logs',
   columns: ['id', 'created_at', 'path', 'status', 'country', 'city', 'region', 'visitor_hash'],
 } as const;
+
+export const travelGroupSchema = {
+  table: 'travel_groups',
+  columns: ['id', 'state_json', 'revision'],
+} as const;

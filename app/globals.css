@@ -384,3 +384,16 @@
 .guide-v2-section{display:grid;gap:25px;margin:34px 0 12px;padding:30px;border:1px solid #cae3d3;border-radius:26px;background:linear-gradient(145deg,#e9f7ed,#f8fcf9);box-shadow:0 18px 48px rgba(34,75,48,.07)}.guide-v2-heading{display:flex;align-items:center;gap:16px}.guide-v2-heading>span{display:grid;place-items:center;min-width:102px;height:34px;padding:0 13px;border-radius:999px;background:#176b3a;color:#fff;font-size:10px;font-weight:950;letter-spacing:.1em}.guide-v2-heading h2{margin:0;font-size:29px;letter-spacing:-.06em}.guide-v2-heading p{margin:5px 0 0;color:#6f8376;font-size:12px}.guide-v2-list{gap:20px}.guide-v2-list .guide-process-card{border-color:#cfe3d5;box-shadow:0 13px 34px rgba(33,70,45,.06)}.guide-index-heading{margin-top:42px}.guide-feature-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.guide-feature-grid article{min-height:150px}.guide-feature-grid p{line-height:1.75}
 @media(max-width:900px){.guide-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.guide-v2-section{margin-right:-2px;margin-left:-2px;padding:18px 12px;border-radius:20px}.guide-v2-heading{align-items:flex-start;flex-direction:column;gap:10px}.guide-v2-heading h2{font-size:23px}.guide-feature-grid{grid-template-columns:1fr}.guide-feature-grid article{min-height:0}}
+
+/* Group scheduling is available before a destination has been chosen. */
+.match-link{display:inline-flex;gap:9px;align-items:center;padding:12px 21px;margin-top:18px;background:#123f35;color:#fff;box-shadow:0 6px 18px #173b3030;border:1px solid #ffffff80;border-radius:28px;font-weight:700;text-decoration:none;transition:transform .18s,background .18s}
+.match-link svg{width:18px;height:18px}
+.match-link:hover,.match-link:focus-visible{transform:translateY(-2px);background:#17634d}
+.match-link+.draft-pill{margin-top:15px}
+.home-landing:has(.match-link){height:100dvh;min-height:0;overflow-y:auto}
+@media(max-width:760px),(max-height:760px){
+  .home-landing:has(.match-link) .landing-hero{min-height:auto;padding-top:clamp(20px,5vh,42px);padding-bottom:20px}
+  .home-landing:has(.match-link) .departure-question{margin-top:24px}
+  .home-landing:has(.match-link) .landing-footer{position:relative;inset:auto;padding:20px 25px 30px;margin-top:65px}
+  .home-landing:has(.match-link) .whale-support-button{position:relative;display:flex;margin:-20px 20px -72px auto;right:auto;bottom:auto}
+}

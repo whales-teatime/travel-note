@@ -11,7 +11,11 @@ for(const name of readdirSync('drizzle').filter(n=>n.endsWith('.sql')).sort())db
 let beforeRun=null;
 globalThis.__reviewEnv = {
  ADMIN_MASTER_PASSWORD:'audit-only-master',
- DB: {prepare(sql) {
+ DB: {async batch(statements){
+    db.exec('BEGIN');
+    try{const out=[];for(const stmt of statements)out.push(await stmt.run());db.exec('COMMIT');return out}
+    catch(error){db.exec('ROLLBACK');throw error}
+  }, prepare(sql) {
   let args=[];
   return {
    bind(...v){args=v;return this},
@@ -21,8 +25,8 @@ globalThis.__reviewEnv = {
   };
  }}
 };
-for(const [src,target] of [['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
- const source=readFileSync(src,'utf8').replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__reviewEnv;').replace("'@/lib/plan-store'","'./audit-store.mjs'");
+for(const [src,target] of [['lib/travel-groups.ts','audit-groups-lib.mjs'],['app/api/groups/route.ts','audit-groups.mjs'],['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
+ const source=readFileSync(src,'utf8').replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__reviewEnv;').replace("'@/lib/plan-store'","'./audit-store.mjs'").replace("'@/lib/travel-groups'","'./audit-groups-lib.mjs'");
  writeFileSync(`.wrangler/${target}`,ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
 }
 const list=await import(pathToFileURL(`${process.cwd()}/.wrangler/audit-list.mjs`));
@@ -119,6 +123,80 @@ await test('invalid dates and overlong trips are rejected before saving',async()
  assert.equal(validTripDates('2026-01-01','2027-01-02'),true);
 });
 
+const {POST:groupPost}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-groups.mjs'));
+const {koreaToday,monthPlus,monthDates,canStart}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-groups-lib.mjs'));
+const hostKey=store.randomHex(),guestKey=store.randomHex();
+const month=monthPlus(koreaToday().slice(0,7),1),nextMonth=monthPlus(month,1);
+const days=monthDates(month);
+async function groupCall(token,action,data={}){
+ const response=await groupPost(new Request('https://audit.invalid/api/groups',{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.'+(++seq)},body:JSON.stringify({token,action,...data})}));
+ return {status:response.status,...await response.json()};
+}
+async function pair(){
+ const {group}=await groupCall(hostKey,'create',{groupName:'test group',name:'Host'});
+ const {group:joined}=await groupCall(guestKey,'join',{id:group.id,name:'Guest'});
+ return joined;
+}
+await test('calendar requires complete responses through leap day and return date',()=>{
+ const responses=[{months:{'2028-02':[]}}, {months:{'2028-02':[]}}];
+ assert.equal(monthDates('2028-02').length,29);
+ assert.ok(canStart(responses,'2028-02-28',1,'2028-02-01'));
+ assert.ok(!canStart(responses,'2028-02-29',1,'2028-02-01'));
+ responses.forEach(m=>m.months['2028-03']=[]);
+ assert.ok(canStart(responses,'2028-02-29',1,'2028-02-01'));
+ responses[1].months['2028-03'].push('2028-03-01');
+ assert.ok(!canStart(responses,'2028-02-29',2,'2028-02-01'));
+ assert.ok(canStart(responses,'2028-02-29',0,'2028-02-01'));
+ assert.ok(!canStart(responses,'2028-02-29',0,'2028-03-01'));
+});
+await test('membership keys are private and blocked dates belong to their author',async()=>{
+ const g=await pair(),id=g.id,stranger=store.randomHex();
+ assert.equal(g.members.length,2);assert.equal(g.keys,undefined);
+ assert.deepEqual((await groupCall(stranger,'read',{id})).group.members,[]);
+ assert.equal((await groupCall(stranger,'join',{id,name:'Host'})).status,409);
+ assert.equal((await groupCall(stranger,'month',{id,month,days:[]})).status,403);
+ assert.equal((await groupCall(guestKey,'month',{id,month,days:[nextMonth+'-01']})).status,400);
+ const guest=await groupCall(guestKey,'month',{id,month,days:[days[2]],member:g.owner});
+ assert.equal(guest.group.members[0].months[month],undefined);
+ assert.deepEqual(guest.group.members[1].months[month],[days[2]]);
+ assert.equal((await groupCall(guestKey,'month',{id,month,days:[]})).status,409);
+ assert.equal((await groupCall(guestKey,'month',{id,month,days:[],previous:[days[2]]})).status,200);
+ assert.equal((await groupCall(guestKey,'delete',{id})).status,403);
+ const fresh=await groupCall(hostKey,'read',{id});
+ assert.equal((await groupCall(hostKey,'kick',{id,revision:fresh.group.revision,member:g.me})).status,200);
+ assert.equal((await groupCall(guestKey,'idea',{id,title:'test',nights:1})).status,403);
+});
+await test('ideas stay private until host confirms one valid window, linked plan survives group deletion',async()=>{
+ const {id}=await pair();
+ const count=()=>db.prepare('SELECT COUNT(*) n FROM plans').get().n,initial=count();
+ const a=await groupCall(guestKey,'idea',{id,title:'First',nights:1});
+ const b=await groupCall(hostKey,'idea',{id,title:'Second',nights:0});
+ const idea=a.group.ideas[0].id;
+ const edited=await groupCall(guestKey,'edit',{id,revision:b.group.revision,idea,title:'Weekend',nights:2});
+ assert.equal(edited.group.ideas.length,2);assert.equal(count(),initial);
+ const fields={id,idea,destination:'Tokyo',mode:'osm',password:'test-view',start:days[0]};
+ const host=await groupCall(hostKey,'month',{id,month,days:[]});
+ assert.equal((await groupCall(hostKey,'confirm',{...fields,revision:host.group.revision})).status,400);
+ const guest=await groupCall(guestKey,'month',{id,month,days:[days[2]]});
+ const revision=guest.group.revision;
+ assert.equal((await groupCall(hostKey,'confirm',{...fields,revision})).status,400);
+ assert.equal((await groupCall(hostKey,'confirm',{...fields,revision,start:days.at(-1)})).status,400);
+ fields.start=days[3];
+ assert.equal((await groupCall(guestKey,'confirm',{...fields,revision})).status,403);
+ assert.equal((await groupCall(hostKey,'confirm',{...fields,revision:revision-1})).status,409);
+ const confirmed=await groupCall(hostKey,'confirm',{...fields,revision});
+ assert.equal(confirmed.status,200);
+ assert.equal((await groupCall(hostKey,'confirm',{...fields,revision})).status,409);
+ assert.equal(count(),initial+1);
+ const plan=confirmed.group.ideas.find(i=>i.id===idea).planId;
+ assert.equal((await call('GET',plan)).status,401);
+ const data=await call('GET',plan,undefined,confirmed.editToken);
+ assert.equal(data.body.canEdit,true);
+ assert.deepEqual([data.body.plan.title,data.body.plan.people,data.body.plan.endDate,data.body.plan.mapProvider],['Weekend',2,days[5],'osm']);
+ assert.equal((await groupCall(hostKey,'delete',{id,revision:confirmed.group.revision})).status,200);
+ assert.equal((await groupCall(hostKey,'read',{id})).status,404);
+ assert.equal((await call('POST',plan,{password:'test-view'})).status,200);
+});
 console.log(JSON.stringify({passed:results.filter(r=>r.pass).length,total:results.length,results},null,2));
 writeFileSync('.wrangler/audit-followup-results.json',JSON.stringify(results,null,2));
 db.close();
