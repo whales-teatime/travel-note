@@ -84,12 +84,22 @@ export type AvailabilityChange = {
 };
 export const MAX_BUSY_DAYS = 366;
 
+export function confirmedTripOn(ideas: Idea[], day: string) {
+  return ideas.find(
+    (idea) =>
+      idea.start &&
+      day >= idea.start &&
+      day <= datePlus(idea.start, idea.nights),
+  );
+}
+
 export function canStart(
   members: Member[],
   start: string,
   nights: number,
   today: string,
   constraints?: Pick<Idea, 'allowedDays' | 'blockedDays'>,
+  confirmed: Idea[] = [],
 ) {
   if (
     !members.length ||
@@ -100,7 +110,8 @@ export function canStart(
     return false;
   for (let i = 0; i <= nights; i++) {
     const day = datePlus(start, i);
-    if (!validMonth(day.slice(0, 7), today)) return false;
+    if (!validMonth(day.slice(0, 7), today) || confirmedTripOn(confirmed, day))
+      return false;
     if (constraints && tripDateStatus(day, constraints) === 'blocked')
       return false;
     if (members.some((member) => member.months[day.slice(0, 7)]?.includes(day)))

@@ -327,12 +327,21 @@ export async function POST(request: Request) {
   } else if (!me) return fail('denied', 403);
   if (
     !owner &&
-    ['confirm', 'kick', 'delete', 'group-password'].includes(String(action))
+    [
+      'confirm',
+      'build-plan',
+      'unconfirm',
+      'kick',
+      'delete',
+      'group-password',
+    ].includes(String(action))
   )
     return fail('denied', 403);
   if (
     [
       'confirm',
+      'build-plan',
+      'unconfirm',
       'edit',
       'remove',
       'kick',
@@ -520,7 +529,12 @@ export async function POST(request: Request) {
       return fail('invalid');
     if (action === 'edit') {
       const idea = state.ideas.find((i) => i.id === body.idea);
-      if (!idea || idea.planId || (!owner && idea.author !== me.id))
+      if (
+        !idea ||
+        idea.start ||
+        idea.planId ||
+        (!owner && idea.author !== me.id)
+      )
         return fail('denied', 403);
       idea.title = title;
       idea.nights = nights;
@@ -538,21 +552,33 @@ export async function POST(request: Request) {
       });
     }
   } else {
-    if (action !== 'remove' && action !== 'confirm') return fail('invalid');
     const idea = state.ideas.find((item) => item.id === body.idea);
     if (!idea || idea.planId) return conflict();
-    if (action === 'remove' && (owner || me?.id === idea.author)) {
+    if (
+      action === 'remove' &&
+      !idea.start &&
+      (owner || me?.id === idea.author)
+    ) {
       state.ideas = state.ideas.filter((item) => item !== idea);
     } else if (action === 'confirm' && owner) {
-      const { start, mode } = body;
-      const destination = label(body.destination, 100);
+      const { start } = body;
+      if (idea.start) return conflict();
       if (
-        !destination ||
         typeof start !== 'string' ||
-        (mode !== 'naver' && mode !== 'osm') ||
-        !canStart(state.members, start, idea.nights, today, idea)
+        !canStart(state.members, start, idea.nights, today, idea, state.ideas)
       )
         return fail('dates');
+      idea.start = start;
+    } else if (action === 'unconfirm' && owner) {
+      if (!idea.start) return conflict();
+      delete idea.start;
+    } else if (action === 'build-plan' && owner) {
+      const start = idea.start;
+      if (!start) return conflict();
+      const { mode } = body;
+      const destination = label(body.destination, 100);
+      if (!destination || (mode !== 'naver' && mode !== 'osm'))
+        return fail('invalid');
       if (body.password !== undefined && typeof body.password !== 'string')
         return fail('invalid');
       const password =
@@ -563,10 +589,9 @@ export async function POST(request: Request) {
       const hash = salt ? await passwordHash(password, salt, 'pbkdf2') : null;
       const now = new Date().toISOString();
       idea.planId = 'plan_' + Date.now().toString(36) + '_' + randomHex(5);
-      idea.start = start;
       editToken = randomHex(28);
       // Conditional insert and group update run in one D1 transaction. A stale
-      // confirmation cannot create an orphan plan, even with two simultaneous taps.
+      // request cannot create an orphan plan, even with two simultaneous taps.
       newPlan = db
         .prepare(`INSERT INTO plans (id,title,destination,start_date,end_date,people,map_provider,edit_policy,stops_json,edit_token_hash,password_hash,password_salt,password_algo,created_at,updated_at)
         SELECT ?,?,?,?,?,?,?,'owner','[]',?,?,?,?,?,? FROM travel_groups WHERE id=? AND revision=?`)

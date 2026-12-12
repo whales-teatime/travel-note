@@ -23,6 +23,7 @@ import { useLanguage, tr } from '@/lib/i18n';
 import { readJsonResponse } from '@/lib/client-json';
 import {
   canStart,
+  confirmedTripOn,
   tripDateStatus,
   MAX_BUSY_DAYS,
   type AvailabilityChange,
@@ -216,6 +217,8 @@ export default function GroupsPage() {
       ) {
         setNotice(t('비밀번호 설정을 저장했어요.', 'Password settings saved.'));
       }
+      if (data.action === 'confirm')
+        setNotice(t('여행 날짜를 확정했어요.', 'Trip dates confirmed.'));
       if (data.action === 'month' || data.action === 'availability')
         setNotice(t('내 일정을 저장했어요.', 'Your availability is saved.'));
       if (data.action === 'read' && group)
@@ -652,6 +655,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const [selected, setSelected] = useState('');
   const [start, setStart] = useState('');
   const [picking, setPicking] = useState('');
+  const [editingBusyDays, setEditingBusyDays] = useState(false);
   const [dragging, setDragging] = useState('');
   const [dragOver, setDragOver] = useState('');
   const [dropError, setDropError] = useState('');
@@ -661,18 +665,19 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     if (start) formAnchor.current?.scrollIntoView({ block: 'nearest' });
   }, [start]);
   const [adding, setAdding] = useState(false);
+  const [building, setBuilding] = useState('');
   const [editing, setEditing] = useState<Idea>();
   const [inspected, setInspected] = useState('');
   const me = group.members.find((m) => m.id === group.me);
   const owner = group.owner === me?.id;
   const dates = monthDates(month);
   const idea =
-    group.ideas.find((i) => i.id === selected && !i.planId) ??
-    group.ideas.find((i) => !i.planId);
+    group.ideas.find((i) => i.id === selected && !i.start && !i.planId) ??
+    group.ideas.find((i) => !i.start && !i.planId);
   const answered = group.members.filter((m) => m.months[month]).length;
   const choices = idea
     ? dates.filter((day) =>
-        canStart(group.members, day, idea.nights, today, idea),
+        canStart(group.members, day, idea.nights, today, idea, group.ideas),
       )
     : [];
   const mine = (day: string) =>
@@ -758,8 +763,11 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   function tryDate(id: string, startDay: string) {
     setDropError('');
     setPicking('');
+    setEditingBusyDays(false);
     setStart('');
-    const trip = group.ideas.find((item) => item.id === id && !item.planId);
+    const trip = group.ideas.find(
+      (item) => item.id === id && !item.start && !item.planId,
+    );
     if (!trip) return;
     setSelected(id);
     if (draft) {
@@ -771,28 +779,34 @@ function Board({ group, t, send, busy, en }: BoardProps) {
       );
       return;
     }
-    if (!canStart(group.members, startDay, trip.nights, today, trip)) {
+    if (
+      !canStart(group.members, startDay, trip.nights, today, trip, group.ideas)
+    ) {
       for (let i = 0; i <= trip.nights; i++) {
         const day = datePlus(startDay, i);
-        if (!canStart(group.members, day, 0, today, trip)) {
+        if (!canStart(group.members, day, 0, today, trip, group.ideas)) {
           const unavailable = group.members
             .filter((m) => m.months[day.slice(0, 7)]?.includes(day))
             .map((m) => m.name);
+          const confirmed = confirmedTripOn(group.ideas, day);
           const reason =
             day < today
               ? t('지난 날짜예요.', 'This date has passed.')
-              : tripDateStatus(day, trip) === 'blocked'
-                ? t(
-                    '이 여행의 가능 날짜에 포함되지 않아요.',
-                    'This date is outside the trip’s available days.',
-                  )
-                : unavailable.length
-                  ? t('이 날 일정이 겹쳐요. ', 'Unavailable: ') +
-                    unavailable.join(', ')
-                  : t(
-                      '달력에서 선택할 수 있는 범위를 벗어났어요.',
-                      'This date is outside the calendar range.',
-                    );
+              : confirmed
+                ? t('확정된 여행과 겹쳐요. ', 'Overlaps a confirmed trip. ') +
+                  confirmed.title
+                : tripDateStatus(day, trip) === 'blocked'
+                  ? t(
+                      '이 여행의 가능 날짜에 포함되지 않아요.',
+                      'This date is outside the trip’s available days.',
+                    )
+                  : unavailable.length
+                    ? t('이 날 일정이 겹쳐요. ', 'Unavailable: ') +
+                      unavailable.join(', ')
+                    : t(
+                        '달력에서 선택할 수 있는 범위를 벗어났어요.',
+                        'This date is outside the calendar range.',
+                      );
           setDropError(format(day) + ' · ' + reason);
           break;
         }
@@ -845,12 +859,36 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           </button>
         </p>
       )}
-      <p className="mg-instruction">
-        {t(
-          '날짜를 눌러 안 되는 날을 표시하세요. 여행 카드를 날짜 위에 놓아 일정도 맞춰볼 수 있어요.',
-          'Tap to mark a busy day, or drag a trip onto a date to check it.',
+      <div className="mg-calendar-tools">
+        <small>
+          {editingBusyDays
+            ? t(
+                '날짜를 누르면 불가 일정의 시작일로 지정해요.',
+                'Select the first day you are unavailable.',
+              )
+            : t(
+                '날짜를 누르면 그날의 일정이 보여요.',
+                'Select a date to see what is scheduled.',
+              )}
+        </small>
+        {me && (
+          <button
+            className="mg-btn"
+            disabled={busy}
+            aria-pressed={editingBusyDays}
+            onClick={() => {
+              setEditingBusyDays(!editingBusyDays);
+              setPicking('');
+              setRange(undefined);
+              setDropError('');
+            }}
+          >
+            {editingBusyDays
+              ? t('날짜 고르기 종료', 'Exit availability mode')
+              : t('안 되는 날짜 고르기', 'Mark busy dates')}
+          </button>
         )}
-      </p>
+      </div>
       <div className="mg-dates">
         {(en
           ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -867,9 +905,12 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               return reason ? m.name + ' (' + reason + ')' : m.name;
             })
             .join(', ');
-          const possible = !people.length && day >= today;
+          const confirmed = confirmedTripOn(group.ideas, day);
+          const possible = !confirmed && !people.length && day >= today;
           const tripStatus =
-            idea && day >= today ? tripDateStatus(day, idea) : undefined;
+            idea && !confirmed && day >= today
+              ? tripDateStatus(day, idea)
+              : undefined;
           const tripLabel =
             tripStatus === 'blocked'
               ? t('여행 불가', 'Trip blocked')
@@ -904,10 +945,16 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               aria-pressed={picked}
               aria-label={
                 format(day) +
+                (confirmed ? ' · ' + confirmed.title : '') +
                 (tripStatus ? ' · ' + tripLabel : '') +
                 (unavailable ? ' · ' + unavailable : '')
               }
-              title={[format(day), tripStatus && tripLabel, unavailable]
+              title={[
+                format(day),
+                confirmed?.title,
+                tripStatus && tripLabel,
+                unavailable,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
               style={
@@ -918,9 +965,14 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               className={[
                 picked ? 'mine' : '',
                 people.length ? 'blocked' : '',
-                possible ? 'free' : '',
+                possible
+                  ? tripStatus === 'allowed'
+                    ? 'trip-available'
+                    : 'free'
+                  : '',
                 tripStatus === 'blocked' ? 'trip-unavailable' : '',
                 highlight ? 'range' : '',
+                confirmed ? 'confirmed-trip' : '',
                 day === today ? 'today' : '',
                 dragOver === day ? 'drop-target' : '',
                 day < today ? 'past' : '',
@@ -932,34 +984,21 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                   tryDate(picking, day);
                   return;
                 }
-                if (!me || day < today) return;
+                if (!editingBusyDays || !me || day < today) return;
                 setDropError('');
                 if (range?.day !== day)
                   changeRange(day, 1, myReason(day), changes);
               }}
             >
-              <span className="mg-day-number">
-                {Number(day.slice(-2))}
-                {tripStatus && (
-                  <i
-                    className={'mg-trip-mark ' + tripStatus}
-                    aria-hidden="true"
-                  >
-                    {tripStatus === 'allowed' ? '✓' : '×'}
-                  </i>
-                )}
-              </span>
-              <span>
-                {people.length ? (
-                  <>
-                    <span className="mg-day-names">
-                      {people.map((m) => m.name).join(', ')}
-                    </span>
-                  </>
-                ) : possible && tripStatus !== 'blocked' ? (
-                  <Check />
-                ) : null}
-              </span>
+              <span className="mg-day-number">{Number(day.slice(-2))}</span>
+              {confirmed && (
+                <span className="mg-approved-name">{confirmed.title}</span>
+              )}
+              {people.length > 0 && (
+                <span className="mg-day-names">
+                  {people.map((m) => m.name).join(', ')}
+                </span>
+              )}
             </button>
           );
         })}
@@ -973,15 +1012,11 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         <div className="mg-trip-key">
           <strong>{idea.title}</strong>
           <span>
-            <i className="mg-trip-mark allowed" aria-hidden="true">
-              ✓
-            </i>
+            <i className="mg-trip-mark allowed" aria-hidden="true" />
             {t('여행 가능', 'Trip allowed')}
           </span>
           <span>
-            <i className="mg-trip-mark blocked" aria-hidden="true">
-              ×
-            </i>
+            <i className="mg-trip-mark blocked" aria-hidden="true" />
             {t('여행 불가', 'Trip blocked')}
           </span>
         </div>
@@ -994,6 +1029,27 @@ function Board({ group, t, send, busy, en }: BoardProps) {
       {inspected && (
         <div className="mg-day-detail">
           <strong>{format(inspected)}</strong>
+          {confirmedTripOn(group.ideas, inspected) && (
+            <small>
+              {t('확정된 여행', 'Confirmed trip')} ·{' '}
+              {confirmedTripOn(group.ideas, inspected)?.title}
+            </small>
+          )}
+          {idea && tripDateStatus(inspected, idea) === 'blocked' && (
+            <small>
+              {idea.title} · {t('여행 불가', 'Trip blocked')}
+            </small>
+          )}
+          {!confirmedTripOn(group.ideas, inspected) &&
+            !blocked(inspected).length &&
+            (!idea || tripDateStatus(inspected, idea) === 'allowed') && (
+              <small>
+                {t(
+                  '확정된 여행이나 불가 일정이 없어요.',
+                  'No confirmed trips or busy days.',
+                )}
+              </small>
+            )}
           {blocked(inspected).map((m) => {
             const reason =
               m === me ? myReason(inspected) : m.reasons?.[inspected];
@@ -1004,7 +1060,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               </small>
             );
           })}
-          {me && range?.day === inspected && (
+          {me && editingBusyDays && range?.day === inspected && (
             <div className="mg-busy-range">
               <label>
                 {t('연속 불가 일수', 'Consecutive busy days')}
@@ -1086,7 +1142,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
             </button>
           )}
           <div className="mg-save-actions">
-            {range?.day === inspected && range && (
+            {editingBusyDays && range?.day === inspected && range && (
               <button
                 type="button"
                 className="mg-btn mg-clear-busy"
@@ -1268,14 +1324,14 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               </div>
             )}
             {[...group.ideas]
-              .sort((a, b) => Number(!!a.planId) - Number(!!b.planId))
+              .sort((a, b) => Number(!!a.start) - Number(!!b.start))
               .map((i) => (
                 <div
                   className={'mg-idea ' + (idea === i ? 'active' : '')}
                   key={i.id}
-                  draggable={!i.planId && !busy}
+                  draggable={!i.start && !i.planId && !busy}
                   onDragStart={(e) => {
-                    if (!i.planId) {
+                    if (!i.start && !i.planId) {
                       e.dataTransfer.setData('text/plain', i.title);
                       e.dataTransfer.effectAllowed = 'move';
                       setDragging(i.id);
@@ -1286,19 +1342,72 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                     setDragOver('');
                   }}
                 >
-                  {i.planId && i.start ? (
-                    <a href={'/plan/' + i.planId}>
-                      <span>
-                        <strong>{i.title}</strong>
-                        <small>
-                          {format(i.start)}
-                          {i.nights > 0
-                            ? ' – ' + format(datePlus(i.start, i.nights))
-                            : ''}
-                        </small>
-                      </span>
-                      <ArrowRight />
-                    </a>
+                  {i.start ? (
+                    <div className="mg-confirmed-card">
+                      <strong>{i.title}</strong>
+                      <small>
+                        {t('날짜 확정', 'Dates confirmed')} · {format(i.start)}
+                        {i.nights > 0
+                          ? ' – ' + format(datePlus(i.start, i.nights))
+                          : ''}
+                      </small>
+                      {i.planId ? (
+                        <a className="mg-btn" href={'/plan/' + i.planId}>
+                          {t('세부 계획 열기', 'Open detailed plan')}
+                          <ArrowRight />
+                        </a>
+                      ) : (
+                        owner && (
+                          <div className="mg-confirmed-actions">
+                            <button
+                              className="mg-btn solid"
+                              disabled={busy}
+                              onClick={() =>
+                                setBuilding(building === i.id ? '' : i.id)
+                              }
+                            >
+                              {building === i.id
+                                ? t('닫기', 'Close')
+                                : t('세부 계획 세우기', 'Create detailed plan')}
+                            </button>
+                            <button
+                              className="mg-text"
+                              disabled={busy}
+                              onClick={async () => {
+                                if (
+                                  window.confirm(
+                                    t(
+                                      '이 여행의 날짜 확정을 취소할까요?',
+                                      'Release these confirmed dates?',
+                                    ),
+                                  )
+                                ) {
+                                  if (
+                                    await send({
+                                      action: 'unconfirm',
+                                      idea: i.id,
+                                    })
+                                  )
+                                    setBuilding('');
+                                }
+                              }}
+                            >
+                              {t('날짜 확정 취소', 'Release dates')}
+                            </button>
+                          </div>
+                        )
+                      )}
+                      {owner && building === i.id && !i.planId && (
+                        <ConfirmForm
+                          key={i.id}
+                          idea={i}
+                          start={i.start}
+                          t={t}
+                          send={send}
+                          busy={busy}
+                        />
+                      )}
+                    </div>
                   ) : (
                     <>
                       <button
@@ -1369,6 +1478,8 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 onClick={() => {
                   setDropError('');
                   setPicking(idea.id);
+                  setEditingBusyDays(false);
+                  setRange(undefined);
                   calendarAnchor.current?.scrollIntoView({ block: 'start' });
                 }}
               >
@@ -1408,7 +1519,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                             {idea.nights > 0
                               ? ' – ' + format(datePlus(day, idea.nights))
                               : ''}
-                            {start === day ? <Check /> : <ChevronRight />}
+                            <ChevronRight />
                           </button>
                         ))}
                       </div>
@@ -1418,15 +1529,35 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                     {start &&
                       choices.includes(start) &&
                       (owner ? (
-                        <ConfirmForm
-                          key={idea.id + start}
-                          {...{ idea, start, t, send, busy }}
-                        />
+                        <div className="mg-confirmed-actions">
+                          <strong>
+                            {format(start)}
+                            {idea.nights
+                              ? ' – ' + format(datePlus(start, idea.nights))
+                              : ''}
+                          </strong>
+                          <button
+                            className="mg-btn solid"
+                            disabled={busy}
+                            onClick={async () => {
+                              if (
+                                await send({
+                                  action: 'confirm',
+                                  idea: idea.id,
+                                  start,
+                                })
+                              )
+                                setStart('');
+                            }}
+                          >
+                            {t('날짜 확정', 'Confirm dates')}
+                          </button>
+                        </div>
                       ) : (
                         <p>
                           {t(
-                            '모임장이 날짜를 확정하면 여기에서 계획을 열 수 있어요.',
-                            'The host can confirm this date and open the plan here.',
+                            '모임장이 이 날짜를 확정할 수 있어요.',
+                            'The host can confirm these dates.',
                           )}
                         </p>
                       ))}
@@ -1557,9 +1688,8 @@ function ConfirmForm({
       onSubmit={(e) => {
         e.preventDefault();
         void send({
-          action: 'confirm',
+          action: 'build-plan',
           idea: idea.id,
-          start,
           destination,
           mode,
           password,
@@ -1624,7 +1754,7 @@ function ConfirmForm({
           busy || !destination.trim() || (!!password && !password.trim())
         }
       >
-        {t('날짜 확정하고 계획 만들기', 'Confirm and create plan')}
+        {t('계획 만들고 열기', 'Create and open plan')}
         <ArrowRight />
       </button>
     </form>
@@ -1978,7 +2108,6 @@ function TravelDateFields({
               }}
             >
               {Number(day.slice(-2))}
-              {allowed ? <Check /> : blocked ? <X /> : null}
             </button>
           );
         })}

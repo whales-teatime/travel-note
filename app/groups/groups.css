@@ -742,18 +742,30 @@
   font-size: inherit;
 }
 .mg-trip-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   flex: none;
-  border-radius: 50%;
-  font: bold 11px/1 sans-serif;
-  font-style: normal;
+  border-radius: 3px;
 }
-.mg-trip-mark.allowed {
+.mg-trip-mark.allowed,
+.mg-calendar .mg-dates button.trip-available {
   background: #e3edf4;
   color: #355a70;
+}
+.mg-calendar .mg-dates button.trip-available.range {
+  background: #d8eae2;
+  color: #214a3b;
+}
+.mg-calendar-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.mg-calendar-tools button {
+  margin-left: auto;
 }
 .mg-trip-mark.blocked,
 .mg-calendar .mg-dates button.trip-unavailable {
@@ -822,4 +834,33 @@
   margin-top: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.mg-calendar .mg-dates button.confirmed-trip {
+  background: #e2e9f4;
+  border-color: #aebdd7;
+  color: #324f75;
+}
+.mg-dates button .mg-approved-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding-inline: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-confirmed-card {
+  width: 100%;
+  padding: 12px 8px 12px 0;
+}
+.mg-confirmed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 9px;
+}
+.mg-confirmed-card > a {
+  display: inline-flex;
+  margin-top: 9px;
 }
