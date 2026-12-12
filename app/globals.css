@@ -428,7 +428,6 @@
   .match-link { transition:none; }
   .match-link:hover .match-mascot, .match-link:focus-visible .match-mascot {
     animation-duration:.6s;
-    animation-iteration-count:1;
   }
 }
 @keyframes match-mascot-wiggle {
