@@ -51,7 +51,10 @@ export function Landscape({ enabled }: { enabled: boolean }) {
   return <div className="home-season-wash" ref={layer} aria-hidden="true" />;
 }
 
-export function celebrate(origin: HTMLElement) {
+export function celebrate(
+  origin: HTMLElement,
+  style: 'burst' | 'petals' = 'burst',
+) {
   if (quiet()) return;
   const r = origin.getBoundingClientRect();
   const colors = [
@@ -69,23 +72,36 @@ export function celebrate(origin: HTMLElement) {
     bit.style.cssText = `position:fixed;pointer-events:none;z-index:1100;left:${r.left + r.width / 2}px;top:${r.top + r.height / 2}px;width:${4 + Math.random() * 5}px;height:10px;border-radius:${i % 3 ? '100% 0 100% 45%' : '2px'};background:${colors[i % 6]}`;
     bit.ariaHidden = 'true';
     document.body.appendChild(bit);
+    const petals = style === 'petals';
     const anim = bit.animate(
-      [
-        { transform: 'scale(.3)', opacity: 0 },
-        { offset: 0.1, opacity: 1 },
-        {
-          offset: 0.42,
-          transform: `translate(${x * 0.78}px,${y}px) rotate(${x * 2}deg)`,
-          opacity: 1,
-        },
-        {
-          transform: `translate(${x}px,${y + 105}px) rotate(${x * 4}deg)`,
-          opacity: 0,
-        },
-      ],
+      petals
+        ? [
+            { transform: 'translate(0,0) scale(.35)', opacity: 0 },
+            { offset: 0.14, opacity: 1 },
+            { offset: 0.48, opacity: 0.9 },
+            {
+              transform: `translate(${x * 1.28}px,${y}px) rotate(${x * 2}deg) scale(.8)`,
+              opacity: 0,
+            },
+          ]
+        : [
+            { transform: 'scale(.3)', opacity: 0 },
+            { offset: 0.1, opacity: 1 },
+            {
+              offset: 0.42,
+              transform: `translate(${x * 0.78}px,${y}px) rotate(${x * 2}deg)`,
+              opacity: 1,
+            },
+            {
+              transform: `translate(${x}px,${y + 105}px) rotate(${x * 4}deg)`,
+              opacity: 0,
+            },
+          ],
       {
-        duration: 860 + Math.random() * 460,
-        easing: 'cubic-bezier(.15,.58,.5,1)',
+        duration: (petals ? 1280 : 860) + Math.random() * 460,
+        easing: petals
+          ? 'cubic-bezier(.23,.46,.44,1)'
+          : 'cubic-bezier(.15,.58,.5,1)',
       },
     );
     anim.onfinish = anim.oncancel = () => bit.remove();

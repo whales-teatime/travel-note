@@ -27,11 +27,11 @@ if (result.status === 0) {
 // the derived search indexes are rebuilt by the deployment backfill step.
 // Keep every user-authored table in the fallback export. Search indexes and
 // lookup caches are derived data and can be rebuilt, but comments cannot.
-const tables = ['plans', 'feedback', 'feedback_comments'];
+const tables = ['plans', 'feedback', 'feedback_comments', 'travel_groups'];
 const rows = [];
 for (const table of tables) {
   const query = spawnSync(process.execPath, [wrangler, 'd1', 'execute', databaseName, '--remote', ...configArgs, '--json', '--command', `SELECT * FROM ${table}`], {
-    encoding: 'utf8',
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, WRANGLER_WRITE_LOGS: 'false', WRANGLER_LOG_PATH: resolve('.wrangler/logs') },
   });
   if (query.status !== 0) process.exit(query.status ?? 1);

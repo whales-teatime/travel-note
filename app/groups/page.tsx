@@ -542,7 +542,12 @@ export default function GroupsPage() {
           </section>
         ) : group ? (
           <>
-            {!group.me && (
+            {group.adminPreview && (
+              <small>
+                {t('관리자 열람 · 읽기 전용', 'Admin preview · Read only')}
+              </small>
+            )}
+            {!group.me && !group.adminPreview && (
               <section className="mg-card mg-profile">
                 <h2>{t('내 별명으로 참여', 'Continue as yourself')}</h2>
                 <form

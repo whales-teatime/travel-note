@@ -129,8 +129,8 @@ const {koreaToday,monthPlus,monthDates,canStart}=await import(pathToFileURL(proc
 const hostKey=store.randomHex(),guestKey=store.randomHex();
 const month=monthPlus(koreaToday().slice(0,7),1),nextMonth=monthPlus(month,1);
 const days=monthDates(month);
-async function groupCall(token,action,data={}){
- const response=await groupPost(new Request('https://audit.invalid/api/groups',{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.'+(++seq)},body:JSON.stringify({token,action,...data})}));
+async function groupCall(token,action,data={},cookie=''){
+ const response=await groupPost(new Request('https://audit.invalid/api/groups',{method:'POST',headers:{'CF-Connecting-IP':'192.0.2.'+(++seq),cookie},body:JSON.stringify({token,action,...data})}));
  return {status:response.status,...await response.json()};
 }
 async function pair(){
@@ -149,6 +149,19 @@ await test('calendar treats missing responses as available through leap day and 
  assert.ok(!canStart(responses,'2028-02-29',2,'2028-02-01'));
  assert.ok(canStart(responses,'2028-02-29',0,'2028-02-01'));
  assert.ok(!canStart(responses,'2028-02-29',0,'2028-03-01'));
+});
+await test('locked group admin preview requires a signed session and never changes membership or grants access after logout',async()=>{
+ const {id,revision}=await pair(),token=store.randomHex();
+ const cookie=(await store.createAdminSessionCookie()).split(';')[0];
+ assert.ok((await groupCall(token,'read',{id},cookie+'bad')).locked);
+ const {group,accessProof}=await groupCall(token,'read',{id},cookie);
+ assert.equal(group.adminPreview,true);
+ assert.equal(group.members.length,2);
+ assert.equal(accessProof,undefined);
+ for(const field of ['me','invite','groupPassword','profilePassword','keys','profiles'])assert.equal(group[field],undefined);
+ assert.equal((await groupCall(token,'delete',{id,revision},cookie)).status,403);
+ assert.ok((await groupCall(token,'read',{id})).locked);
+ assert.equal((await groupCall(hostKey,'read',{id})).group.revision,revision);
 });
 await test('membership keys are private and blocked dates belong to their author',async()=>{
  const g=await pair(),id=g.id,stranger=store.randomHex();

@@ -30,6 +30,7 @@ export type Group = {
   me?: string;
   locked: boolean;
   invite?: string;
+  adminPreview?: boolean;
   profileProtected?: boolean;
   groupPassword?: string;
   profilePassword?: string;

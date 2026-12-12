@@ -223,7 +223,7 @@ export default function HomePage() {
       <p className="landing-lede">{seasonMessage}<br /><span>{text('오늘의 마음이 가는 곳으로.', 'Go where your heart feels like going today.')}</span></p>
       <div className="departure-question"><span>{text('어디로 떠나시나요?', 'Where are you headed?')}</span><small>{text('여행의 첫 장면을 골라보세요', 'Choose the first scene of your trip.')}</small></div>
       <div className="departure-choices">
-        <Link className="departure-card domestic-card" onMouseEnter={e=>{if(effectsEnabled)celebrate(e.currentTarget)}} href="/plan/new?mode=domestic"><span className="departure-icon"><Compass /></span><span className="departure-copy"><strong>{text('국내로!', 'Around Korea!')}</strong><small>{text('가까운 곳부터 오늘을 채워요', 'Map out your next Korean adventure.')}</small></span><ArrowRight className="departure-arrow" /></Link>
+        <Link className="departure-card domestic-card" onMouseEnter={e=>{if(effectsEnabled)celebrate(e.currentTarget,'petals')}} href="/plan/new?mode=domestic"><span className="departure-icon"><Compass /></span><span className="departure-copy"><strong>{text('국내로!', 'Around Korea!')}</strong><small>{text('가까운 곳부터 오늘을 채워요', 'Map out your next Korean adventure.')}</small></span><ArrowRight className="departure-arrow" /></Link>
         <Link className="departure-card overseas-card" href="/plan/new?mode=overseas"><span className="departure-icon"><Plane /></span><span className="departure-copy"><strong>{text('해외로!', 'Explore the world!')}</strong><small>{text('여권 챙기고 세계지도로 출발', 'Plan your next adventure anywhere.')}</small></span><ArrowRight className="departure-arrow" />{effectsEnabled&&<Flight/>}</Link>
         <Link className="match-link" href="/groups">
           <span className="match-copy">

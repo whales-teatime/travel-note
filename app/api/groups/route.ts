@@ -2,6 +2,7 @@ import {
   checkRateLimit,
   getDb,
   getGroupPasswordKey,
+  isAdminRequest,
   passwordHash,
   randomHex,
   rateLimitResponse,
@@ -312,6 +313,20 @@ export async function POST(request: Request) {
     invited ||
     accessProof ||
     (proof && body.accessProof === proof);
+  // A signed admin session grants a read-only preview, never membership or a reusable proof.
+  if (action === 'read' && !readable && (await isAdminRequest(request))) {
+    const group: Group = {
+      id: row.public_id,
+      name: state.name,
+      owner: state.owner,
+      members: state.members,
+      ideas: state.ideas,
+      revision: row.revision,
+      locked: true,
+      adminPreview: true,
+    };
+    return respond({ group });
+  }
   if (action === 'read' || action === 'unlock') {
     return readable
       ? respond({ group: await view(state, row, me?.id), accessProof })
