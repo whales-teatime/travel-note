@@ -387,22 +387,23 @@
 }
 .mg-dates button.blocked,
 .mg-key span:nth-child(2):before {
-  background: #ffefdf;
-  color: #854711;
+  background: #f7eee3;
+  color: #654c34;
 }
 .mg-dates button.mine,
 .mg-key span:first-child:before {
-  background: #ba4944;
-  color: #fff;
+  background: #f3e1e2;
+  color: #733d44;
 }
 .mg-dates button.free,
 .mg-key span:last-child:before {
-  background: #ddf5e8;
-  color: #106446;
+  background: #e5f1e9;
+  color: #315f4b;
 }
 .mg-dates button.range {
-  background: #176b4a;
-  color: white;
+  background: #d8eae2;
+  border-color: #7fa896;
+  color: #214a3b;
 }
 .mg-key {
   display: flex;
@@ -751,22 +752,22 @@
   font-style: normal;
 }
 .mg-trip-mark.allowed {
-  background: #d6efff;
-  color: #125279;
+  background: #e3edf4;
+  color: #355a70;
 }
 .mg-trip-mark.blocked,
 .mg-calendar .mg-dates button.trip-unavailable {
-  background: #eadcf5;
-  color: #632c70;
+  background: #eee7f4;
+  color: #5c466c;
 }
 .mg-calendar .mg-dates button.trip-unavailable {
-  border-color: #c49bd5;
+  border-color: #c6b6d2;
 }
 .mg-calendar .mg-dates button.trip-unavailable.blocked {
-  box-shadow: inset 0 -3px #d79b54;
+  box-shadow: inset 0 -3px #c9a583;
 }
 .mg-calendar .mg-dates button.trip-unavailable.mine {
-  box-shadow: inset 0 -3px #ba4944;
+  box-shadow: inset 0 -3px #ba8c96;
 }
 .mg-save-actions {
   display: flex;
