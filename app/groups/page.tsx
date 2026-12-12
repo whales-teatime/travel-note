@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CalendarCheck2,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -666,6 +667,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   }, [start]);
   const [adding, setAdding] = useState(false);
   const [building, setBuilding] = useState('');
+  const [expandedTrip, setExpandedTrip] = useState('');
   const [editing, setEditing] = useState<Idea>();
   const [inspected, setInspected] = useState('');
   const me = group.members.find((m) => m.id === group.me);
@@ -984,7 +986,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                   tryDate(picking, day);
                   return;
                 }
-                if (!editingBusyDays || !me || day < today) return;
+                if (!me || day < today || (!editingBusyDays && !picked)) return;
                 setDropError('');
                 if (range?.day !== day)
                   changeRange(day, 1, myReason(day), changes);
@@ -1060,7 +1062,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               </small>
             );
           })}
-          {me && editingBusyDays && range?.day === inspected && (
+          {me && range?.day === inspected && (
             <div className="mg-busy-range">
               <label>
                 {t('연속 불가 일수', 'Consecutive busy days')}
@@ -1142,7 +1144,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
             </button>
           )}
           <div className="mg-save-actions">
-            {editingBusyDays && range?.day === inspected && range && (
+            {range?.day === inspected && range && (
               <button
                 type="button"
                 className="mg-btn mg-clear-busy"
@@ -1344,68 +1346,94 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 >
                   {i.start ? (
                     <div className="mg-confirmed-card">
-                      <strong>{i.title}</strong>
-                      <small>
-                        {t('날짜 확정', 'Dates confirmed')} · {format(i.start)}
-                        {i.nights > 0
-                          ? ' – ' + format(datePlus(i.start, i.nights))
-                          : ''}
-                      </small>
-                      {i.planId ? (
-                        <a className="mg-btn" href={'/plan/' + i.planId}>
-                          {t('세부 계획 열기', 'Open detailed plan')}
-                          <ArrowRight />
-                        </a>
-                      ) : (
-                        owner && (
-                          <div className="mg-confirmed-actions">
-                            <button
-                              className="mg-btn solid"
-                              disabled={busy}
-                              onClick={() =>
-                                setBuilding(building === i.id ? '' : i.id)
-                              }
-                            >
-                              {building === i.id
-                                ? t('닫기', 'Close')
-                                : t('세부 계획 세우기', 'Create detailed plan')}
-                            </button>
-                            <button
-                              className="mg-text"
-                              disabled={busy}
-                              onClick={async () => {
-                                if (
-                                  window.confirm(
-                                    t(
-                                      '이 여행의 날짜 확정을 취소할까요?',
-                                      'Release these confirmed dates?',
-                                    ),
-                                  )
-                                ) {
-                                  if (
-                                    await send({
-                                      action: 'unconfirm',
-                                      idea: i.id,
-                                    })
-                                  )
-                                    setBuilding('');
-                                }
-                              }}
-                            >
-                              {t('날짜 확정 취소', 'Release dates')}
-                            </button>
-                          </div>
-                        )
-                      )}
-                      {owner && building === i.id && !i.planId && (
-                        <ConfirmForm
-                          key={i.id}
-                          idea={i}
-                          start={i.start}
-                          t={t}
-                          send={send}
-                          busy={busy}
-                        />
+                      <button
+                        className="mg-confirmed-summary"
+                        aria-expanded={expandedTrip === i.id}
+                        onClick={() => {
+                          setExpandedTrip(expandedTrip === i.id ? '' : i.id);
+                          setBuilding('');
+                        }}
+                      >
+                        <span>
+                          <strong>{i.title}</strong>
+                          <small>{t('날짜 확정됨', 'Dates confirmed')}</small>
+                        </span>
+                        {expandedTrip === i.id ? (
+                          <ChevronDown />
+                        ) : (
+                          <ChevronRight />
+                        )}
+                      </button>
+                      {expandedTrip === i.id && (
+                        <div className="mg-confirmed-details">
+                          <small>
+                            {format(i.start)}
+                            {i.nights > 0
+                              ? ' – ' + format(datePlus(i.start, i.nights))
+                              : ''}
+                          </small>
+                          {i.planId ? (
+                            <a className="mg-btn" href={'/plan/' + i.planId}>
+                              {t('세부 계획 열기', 'Open detailed plan')}
+                              <ArrowRight />
+                            </a>
+                          ) : (
+                            owner && (
+                              <div className="mg-confirmed-actions">
+                                <button
+                                  className="mg-btn solid"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setBuilding(building === i.id ? '' : i.id)
+                                  }
+                                >
+                                  {building === i.id
+                                    ? t('닫기', 'Close')
+                                    : t(
+                                        '세부 계획 세우기',
+                                        'Create detailed plan',
+                                      )}
+                                </button>
+                                <button
+                                  className="mg-text"
+                                  disabled={busy}
+                                  onClick={async () => {
+                                    if (
+                                      window.confirm(
+                                        t(
+                                          '이 여행의 날짜 확정을 취소할까요?',
+                                          'Release these confirmed dates?',
+                                        ),
+                                      )
+                                    ) {
+                                      if (
+                                        await send({
+                                          action: 'unconfirm',
+                                          idea: i.id,
+                                        })
+                                      ) {
+                                        setBuilding('');
+                                        setExpandedTrip('');
+                                      }
+                                    }
+                                  }}
+                                >
+                                  {t('날짜 확정 취소', 'Release dates')}
+                                </button>
+                              </div>
+                            )
+                          )}
+                          {owner && building === i.id && !i.planId && (
+                            <ConfirmForm
+                              key={i.id}
+                              idea={i}
+                              start={i.start}
+                              t={t}
+                              send={send}
+                              busy={busy}
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
                   ) : (

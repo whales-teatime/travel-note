@@ -851,7 +851,29 @@
 }
 .mg-confirmed-card {
   width: 100%;
-  padding: 12px 8px 12px 0;
+  min-width: 0;
+}
+.mg-confirmed-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 13px 8px 13px 0;
+  text-align: left;
+}
+.mg-confirmed-summary > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mg-confirmed-summary > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--dim);
+}
+.mg-confirmed-details {
+  border-top: 1px solid var(--line);
+  padding: 10px 8px 12px 0;
 }
 .mg-confirmed-actions {
   display: flex;
@@ -860,7 +882,7 @@
   gap: 6px 10px;
   margin-top: 9px;
 }
-.mg-confirmed-card > a {
+.mg-confirmed-details > a {
   display: inline-flex;
   margin-top: 9px;
 }
