@@ -39,7 +39,11 @@ import {
   type GroupEntry,
   type Idea,
 } from '@/lib/travel-groups';
-import { koreanHolidays } from '@/lib/korean-holidays';
+import {
+  calendarForYear,
+  refreshCalendar,
+  type CalendarData,
+} from '@/lib/korean-holidays';
 import './groups.css';
 
 type Entry = { id: string; name: string };
@@ -670,7 +674,31 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const [picking, setPicking] = useState('');
   const [mode, setMode] = useState<'view' | 'mark' | 'clear'>('view');
   const year = Number(month.slice(0, 4));
-  const holidays = useMemo(() => koreanHolidays(year, en), [year, en]);
+  const [published, setPublished] = useState<CalendarData>();
+  useEffect(() => {
+    function update() {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 6000);
+      void refreshCalendar(controller.signal, setPublished).finally(() =>
+        window.clearTimeout(timeout),
+      );
+      return controller;
+    }
+    let request = update();
+    const refresh = () => {
+      request.abort();
+      request = update();
+    };
+    const timer = window.setInterval(refresh, 86400000);
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+    };
+  }, []);
+  const holidays = useMemo(
+    () => calendarForYear(year, en, published),
+    [year, en, published],
+  );
   function toggleMode(next: 'mark' | 'clear') {
     setMode(mode === next ? 'view' : next);
     setPicking('');

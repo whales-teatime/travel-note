@@ -88,3 +88,119 @@ export function koreanHolidays(year: number, en: boolean) {
   }
   return result;
 }
+
+// Annual gazette data compiled by https://github.com/hyunbinseo/holidays-kr
+export type CalendarData = Record<string, Record<string, string[]>>;
+const cacheKey = 'travel-kr-calendar-v1';
+const dayMs = 86400000;
+function validateCalendar(input: unknown): CalendarData {
+  if (!input || typeof input !== 'object') throw Error('Invalid calendar');
+  const valid: CalendarData = {};
+  for (const [year, dates] of Object.entries(input)) {
+    if (!/^\d{4}$/.test(year) || !dates || typeof dates !== 'object') continue;
+    const entries = Object.entries(dates);
+    if (
+      entries.length < 15 ||
+      entries.length > 60 ||
+      !dates[year + '-01-01'] ||
+      !dates[year + '-12-25']
+    )
+      continue;
+    if (
+      entries.every(
+        ([day, names]) =>
+          day.startsWith(year + '-') &&
+          /^\d{4}-\d\d-\d\d$/.test(day) &&
+          Number.isFinite(Date.parse(day)) &&
+          datePlus(day, 0) === day &&
+          Array.isArray(names) &&
+          names.length > 0 &&
+          names.length <= 5 &&
+          names.every(
+            (n) => typeof n === 'string' && n.trim() && n.length <= 64,
+          ),
+      )
+    )
+      valid[year] = dates;
+  }
+  if (!Object.keys(valid).length) throw Error('Missing holiday dates');
+  return valid;
+}
+export async function refreshCalendar(
+  signal: AbortSignal,
+  apply: (data: CalendarData) => void,
+) {
+  let stored: CalendarData = {};
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+    if (cached) {
+      stored = validateCalendar(cached.data);
+      apply(stored);
+      const age = Date.now() - cached.time;
+      if (age >= 0 && age < dayMs) return;
+    }
+  } catch {
+    /* Storage is optional. */
+  }
+  try {
+    const response = await fetch('https://holidays.hyunbin.page/basic.json', {
+      signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-cache',
+    });
+    if (!response.ok) return;
+    const data = { ...stored, ...validateCalendar(await response.json()) };
+    if (signal.aborted) return;
+    apply(data);
+    localStorage.setItem(cacheKey, JSON.stringify({ time: Date.now(), data }));
+  } catch {
+    /* Keep the last validated calendar or the calculated dates. */
+  }
+}
+
+export function calendarForYear(
+  year: number,
+  en: boolean,
+  data?: CalendarData,
+) {
+  const dates = data?.[year];
+  if (!dates) return koreanHolidays(year, en);
+  const labels: Record<string, [string, string]> = {
+    '1월 1일': ['신정', "New Year's Day"],
+    '3ㆍ1절': ['삼일절', 'Independence Movement Day'],
+    설날: ['설날', 'Seollal'],
+    '설날 전날': ['설 연휴', 'Seollal'],
+    '설날 다음 날': ['설 연휴', 'Seollal'],
+    '부처님 오신 날': ['부처님오신날', 'Buddha’s Birthday'],
+    어린이날: ['어린이날', 'Children’s Day'],
+    노동절: ['노동절', 'Labor Day'],
+    현충일: ['현충일', 'Memorial Day'],
+    제헌절: ['제헌절', 'Constitution Day'],
+    광복절: ['광복절', 'Liberation Day'],
+    추석: ['추석', 'Chuseok'],
+    '추석 전날': ['추석 연휴', 'Chuseok'],
+    '추석 다음 날': ['추석 연휴', 'Chuseok'],
+    개천절: ['개천절', 'National Foundation Day'],
+    한글날: ['한글날', 'Hangeul Day'],
+    기독탄신일: ['성탄절', 'Christmas'],
+  };
+  function label(name: string) {
+    if (name.startsWith('대체공휴일'))
+      return en ? 'Substitute holiday' : '대체공휴일';
+    if (name.includes('선거')) return en ? 'Election Day' : name;
+    if (name.startsWith('임시공휴일'))
+      return en ? 'Temporary public holiday' : name;
+    return Object.hasOwn(labels, name)
+      ? labels[name][en ? 1 : 0]
+      : en
+        ? 'Public holiday'
+        : name;
+  }
+  return new Map(
+    Object.entries(dates).map(([day, names]) => [
+      day,
+      names.map(label).join(' · '),
+    ]),
+  );
+}
