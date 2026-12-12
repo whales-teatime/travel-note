@@ -9,6 +9,7 @@ import {
   sha256,
 } from '@/lib/plan-store';
 import {
+  canConfirmDates,
   canStart,
   MAX_BUSY_DAYS,
   type AvailabilityChange,
@@ -325,10 +326,12 @@ export async function POST(request: Request) {
   if (['join', 'login'].includes(String(action))) {
     if (!readable) return fail('group-password', 401);
   } else if (!me) return fail('denied', 403);
+  if (action === 'confirm' && !canConfirmDates(state.owner, me))
+    return fail('denied', 403);
   if (
     !owner &&
     [
-      'confirm',
+      'set-confirm-permission',
       'build-plan',
       'unconfirm',
       'kick',
@@ -339,6 +342,7 @@ export async function POST(request: Request) {
     return fail('denied', 403);
   if (
     [
+      'set-confirm-permission',
       'confirm',
       'build-plan',
       'unconfirm',
@@ -499,6 +503,11 @@ export async function POST(request: Request) {
     delete state.keys[me.id];
     delete state.profiles?.[me.id];
     viewer = undefined;
+  } else if (action === 'set-confirm-permission' && owner) {
+    const target = state.members.find((m) => m.id === body.member);
+    if (!target || target === me || typeof body.enabled !== 'boolean')
+      return fail('invalid');
+    target.canConfirmDates = body.enabled;
   } else if (action === 'kick' && owner) {
     const target = state.members.find((m) => m.id === body.member);
     if (!target || target === me) return fail('invalid');
@@ -560,7 +569,7 @@ export async function POST(request: Request) {
       (owner || me?.id === idea.author)
     ) {
       state.ideas = state.ideas.filter((item) => item !== idea);
-    } else if (action === 'confirm' && owner) {
+    } else if (action === 'confirm') {
       const { start } = body;
       if (idea.start) return conflict();
       if (

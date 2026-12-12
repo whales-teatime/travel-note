@@ -167,6 +167,36 @@ await test('membership keys are private and blocked dates belong to their author
  assert.equal((await groupCall(hostKey,'kick',{id,revision:fresh.group.revision,member:g.me})).status,200);
  assert.equal((await groupCall(guestKey,'idea',{id,title:'test',nights:1})).status,403);
 });
+await test('only hosts grant and revoke date confirmation per member without delegating other powers',async()=>{
+ const {id,invite,me:member,owner}=await pair();
+ const other=store.randomHex();
+ const joined=await groupCall(other,'join',{id:invite,name:'Other',profilePassword:'test-other',canConfirmDates:true});
+ const a=await groupCall(hostKey,'idea',{id,title:'First',nights:1});
+ const b=await groupCall(hostKey,'idea',{id,title:'Second',nights:0});
+ const grant={id,member,enabled:true,revision:b.group.revision};
+ const permission='set-confirm-permission';
+ assert.equal((await groupCall(guestKey,permission,grant)).status,403);
+ assert.equal((await groupCall(hostKey,permission,{...grant,member:owner})).status,400);
+ assert.equal((await groupCall(hostKey,permission,{...grant,enabled:'false'})).status,400);
+ assert.equal((await groupCall(hostKey,permission,{...grant,revision:a.group.revision})).status,409);
+ const allowed=await groupCall(hostKey,permission,grant);
+ assert.equal(allowed.status,200);
+ const first={id,idea:a.group.ideas[0].id,start:days[0],revision:allowed.group.revision};
+ assert.equal((await groupCall(other,'confirm',{...first,member,canConfirmDates:true})).status,403);
+ assert.equal((await groupCall(guestKey,permission,{...grant,member:joined.group.me,revision:first.revision})).status,403);
+ const confirmed=await groupCall(guestKey,'confirm',first);
+ assert.equal(confirmed.status,200);
+ const second={id,idea:b.group.ideas[0].id,start:days[1],revision:confirmed.group.revision};
+ assert.equal((await groupCall(guestKey,'confirm',second)).status,400);
+ for(const action of ['unconfirm','build-plan','kick','delete'])
+  assert.equal((await groupCall(guestKey,action,{...first,revision:second.revision})).status,403);
+ const revoked=await groupCall(hostKey,permission,{...grant,enabled:false,revision:second.revision});
+ assert.equal(revoked.status,200);
+ assert.equal(revoked.group.ideas.find(i=>i.id===first.idea).start,days[0]);
+ const fresh={...second,start:days[3],revision:revoked.group.revision};
+ assert.equal((await groupCall(guestKey,'confirm',fresh)).status,403);
+ assert.equal((await groupCall(hostKey,'confirm',fresh)).status,200);
+});
 await test('ideas stay private until host confirms one valid window, linked plan survives group deletion',async()=>{
  const {id}=await pair();
  const count=()=>db.prepare('SELECT COUNT(*) n FROM plans').get().n,initial=count();

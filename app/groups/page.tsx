@@ -23,6 +23,7 @@ import {
 import { useLanguage, tr } from '@/lib/i18n';
 import { readJsonResponse } from '@/lib/client-json';
 import {
+  canConfirmDates,
   canStart,
   confirmedTripOn,
   tripDateStatus,
@@ -220,6 +221,21 @@ export default function GroupsPage() {
       }
       if (data.action === 'confirm')
         setNotice(t('여행 날짜를 확정했어요.', 'Trip dates confirmed.'));
+      if (data.action === 'set-confirm-permission') {
+        const member = next.members.find((m) => m.id === data.member);
+        if (member)
+          setNotice(
+            member.canConfirmDates
+              ? t(
+                  `${member.name} 님에게 날짜 확정 권한을 줬어요.`,
+                  `${member.name} can now confirm dates.`,
+                )
+              : t(
+                  `${member.name} 님의 날짜 확정 권한을 회수했어요.`,
+                  `${member.name} can no longer confirm dates.`,
+                ),
+          );
+      }
       if (data.action === 'month' || data.action === 'availability')
         setNotice(t('내 일정을 저장했어요.', 'Your availability is saved.'));
       if (data.action === 'read' && group)
@@ -1161,20 +1177,53 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
         </div>
         {group.members.map((m) => (
           <div key={m.id} className="mg-person">
-            <strong>
-              {m.name}
-              {m.id === me?.id && t(' (나)', ' (me)')}
-              {m.id === group.owner && <em>{t('모임장', 'Host')}</em>}
-            </strong>
-            <span className={m.months[month] ? '' : 'pending'}>
-              {!m.months[month]
-                ? t('가능으로 가정', 'Assumed free')
-                : !m.months[month].length
-                  ? t('모두 가능', 'All free')
-                  : t('불가 ', 'Busy ') +
-                    m.months[month].map((d) => Number(d.slice(-2))).join(', ') +
-                    t('일', '')}
-            </span>
+            <div className="mg-person-info">
+              <strong>
+                {m.name}
+                {m.id === me?.id && t(' (나)', ' (me)')}
+                {m.id === group.owner ? (
+                  <em>{t('모임장', 'Host')}</em>
+                ) : (
+                  !owner &&
+                  m.canConfirmDates && (
+                    <em>{t('날짜 확정 가능', 'Can confirm dates')}</em>
+                  )
+                )}
+              </strong>
+              <span className={m.months[month] ? '' : 'pending'}>
+                {!m.months[month]
+                  ? t('가능으로 가정', 'Assumed free')
+                  : !m.months[month].length
+                    ? t('모두 가능', 'All free')
+                    : t('불가 ', 'Busy ') +
+                      m.months[month]
+                        .map((d) => Number(d.slice(-2)))
+                        .join(', ') +
+                      t('일', '')}
+              </span>
+            </div>
+            {owner && m !== me && (
+              <button
+                type="button"
+                role="switch"
+                className="mg-confirm-permission"
+                aria-label={t(
+                  `${m.name} 님의 날짜 확정 권한`,
+                  `Allow ${m.name} to confirm dates`,
+                )}
+                aria-checked={!!m.canConfirmDates}
+                disabled={busy}
+                onClick={() =>
+                  void send({
+                    action: 'set-confirm-permission',
+                    member: m.id,
+                    enabled: !m.canConfirmDates,
+                  })
+                }
+              >
+                {t('날짜 확정 권한', 'Confirm dates')}
+              </button>
+            )}
             {owner && m !== me && (
               <button
                 className="mg-icon"
@@ -1547,7 +1596,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                             : ''}
                         </strong>
                       </div>
-                      {owner ? (
+                      {canConfirmDates(group.owner, me) ? (
                         <button
                           className="mg-btn solid"
                           disabled={busy}
@@ -1567,8 +1616,8 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                       ) : (
                         <small>
                           {t(
-                            '모임장이 이 날짜를 확정할 수 있어요.',
-                            'The host can confirm these dates.',
+                            '모임장에게 날짜 확정 권한을 요청하세요.',
+                            'Ask the host for permission to confirm dates.',
                           )}
                         </small>
                       )}

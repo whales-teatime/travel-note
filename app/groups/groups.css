@@ -432,10 +432,18 @@
 .mg-person {
   font-size: 14px;
   margin-top: 12px;
+  align-items: center;
+}
+.mg-person-info {
+  display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
 }
 .mg-person strong {
-  max-width: 50%;
+  min-width: 0;
 }
 .mg-person em {
   font-size: 11px;
@@ -445,7 +453,52 @@
 .mg-person span {
   text-align: right;
   color: var(--dim);
-  flex: 1;
+  margin-left: auto;
+}
+.mg-person .mg-confirm-permission {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  padding-right: 41px;
+  min-height: 40px;
+  flex: none;
+  font-size: 13px;
+  color: var(--dim);
+  cursor: pointer;
+}
+.mg-confirm-permission::before,
+.mg-confirm-permission::after {
+  content: '';
+  position: absolute;
+  border-radius: 20px;
+}
+.mg-confirm-permission::before {
+  right: 0;
+  width: 34px;
+  height: 20px;
+  background: #87988f;
+}
+.mg-confirm-permission::after {
+  right: 17px;
+  width: 14px;
+  height: 14px;
+  background: white;
+}
+.mg-confirm-permission[aria-checked='true']::before {
+  background: var(--green);
+}
+.mg-confirm-permission[aria-checked='true']::after {
+  right: 3px;
+}
+@media (max-width: 550px), (min-width: 821px) and (max-width: 980px) {
+  .mg-person:has(.mg-confirm-permission) .mg-person-info {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mg-person:has(.mg-confirm-permission) span {
+    margin-left: 0;
+    text-align: left;
+  }
 }
 .mg-person .mg-icon {
   min-height: 30px;

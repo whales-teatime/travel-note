@@ -1,10 +1,14 @@
 export type Member = {
   id: string;
   name: string;
+  canConfirmDates?: boolean;
   // Only recorded busy days restrict availability.
   months: Record<string, string[]>;
   reasons?: Record<string, string>;
 };
+export function canConfirmDates(ownerId: string, member?: Member) {
+  return member?.id === ownerId || member?.canConfirmDates === true;
+}
 export type Idea = {
   id: string;
   title: string;
