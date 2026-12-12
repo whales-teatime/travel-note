@@ -92,7 +92,10 @@ export function koreanHolidays(year: number, en: boolean) {
 // Annual gazette data compiled by https://github.com/hyunbinseo/holidays-kr
 export type CalendarData = Record<string, Record<string, string[]>>;
 const cacheKey = 'travel-kr-calendar-v1';
-const dayMs = 86400000;
+function koreaQuarter(time: number) {
+  const date = new Date(time + 9 * 3600000);
+  return date.getUTCFullYear() * 4 + Math.floor(date.getUTCMonth() / 3);
+}
 function validateCalendar(input: unknown): CalendarData {
   if (!input || typeof input !== 'object') throw Error('Invalid calendar');
   const valid: CalendarData = {};
@@ -136,8 +139,11 @@ export async function refreshCalendar(
     if (cached) {
       stored = validateCalendar(cached.data);
       apply(stored);
-      const age = Date.now() - cached.time;
-      if (age >= 0 && age < dayMs) return;
+      if (
+        Number.isFinite(cached.time) &&
+        koreaQuarter(cached.time) === koreaQuarter(Date.now())
+      )
+        return;
     }
   } catch {
     /* Storage is optional. */

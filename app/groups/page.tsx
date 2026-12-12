@@ -676,24 +676,12 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const year = Number(month.slice(0, 4));
   const [published, setPublished] = useState<CalendarData>();
   useEffect(() => {
-    function update() {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 6000);
-      void refreshCalendar(controller.signal, setPublished).finally(() =>
-        window.clearTimeout(timeout),
-      );
-      return controller;
-    }
-    let request = update();
-    const refresh = () => {
-      request.abort();
-      request = update();
-    };
-    const timer = window.setInterval(refresh, 86400000);
-    return () => {
-      request.abort();
-      window.clearInterval(timer);
-    };
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 6000);
+    void refreshCalendar(controller.signal, setPublished).finally(() =>
+      window.clearTimeout(timeout),
+    );
+    return () => controller.abort();
   }, []);
   const holidays = useMemo(
     () => calendarForYear(year, en, published),
