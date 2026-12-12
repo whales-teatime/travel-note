@@ -226,7 +226,7 @@ export default function HomePage() {
         <Link className="departure-card overseas-card" href="/plan/new?mode=overseas"><span className="departure-icon"><Plane /></span><span className="departure-copy"><strong>{text('해외로!', 'Explore the world!')}</strong><small>{text('여권 챙기고 세계지도로 출발', 'Plan your next adventure anywhere.')}</small></span><ArrowRight className="departure-arrow" /><span className="plane-trail" aria-hidden="true">·　·　·　✈</span></Link>
         <Link className="match-link" href="/groups">
           <span className="match-copy">
-            <strong>{text('근데 우리 언제 감..?', 'So… when are we going?')}</strong>
+            <strong>{text('근데 우리 언제 감?', 'So… when are we going?')}</strong>
             <small>{text('친구들과 되는 날을 찾아봐요', 'Find a day that works for everyone')}</small>
           </span>
           <Image className="match-mascot" src="/group-mascot-cutout.webp" alt="" width={256} height={127} unoptimized />

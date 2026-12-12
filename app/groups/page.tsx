@@ -344,7 +344,7 @@ export default function GroupsPage() {
           </a>
           <span>
             <CalendarCheck2 />
-            {t('근데 우리 언제 감..?', 'So… when are we going?')}
+            {t('근데 우리 언제 감?', 'So… when are we going?')}
           </span>
           {group?.me ? (
             <button className="mg-btn" onClick={share}>
@@ -375,7 +375,7 @@ export default function GroupsPage() {
           <div className="mg-index">
             <section>
               <div className="mg-banner">
-                <h1>{t('근데 우리 언제 감..?', 'So… when are we going?')}</h1>
+                <h1>{t('근데 우리 언제 감?', 'So… when are we going?')}</h1>
                 <p>
                   {t(
                     '모임마다 달력 하나, 떠나고 싶은 여행은 여러 개.',
