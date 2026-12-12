@@ -2,8 +2,30 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Plane } from 'lucide-react';
 
-export const quiet = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionKey = 'route-note-seasonal-effects';
+export const quiet = () => document.documentElement.dataset.motion === 'off';
+
+export function setMotion(enabled: boolean) {
+  const mode = enabled ? 'on' : 'off';
+  document.documentElement.dataset.motion = mode;
+  try {
+    localStorage.setItem(motionKey, mode);
+  } catch {
+    /* session only */
+  }
+}
+
+export function MotionPreference() {
+  useLayoutEffect(() => {
+    try {
+      document.documentElement.dataset.motion =
+        localStorage.getItem(motionKey) === 'off' ? 'off' : 'on';
+    } catch {
+      /* keep default */
+    }
+  }, []);
+  return null;
+}
 
 export function Landscape({ enabled }: { enabled: boolean }) {
   const layer = useRef<HTMLDivElement>(null);

@@ -1069,7 +1069,7 @@
   min-width: 23px;
   min-height: 23px;
 }
-@media (prefers-reduced-motion: no-preference) {
+html:not([data-motion='off']) {
   .mg-calendar .mg-dates button {
     transition:
       background-color 0.25s,

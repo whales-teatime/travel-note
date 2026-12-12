@@ -1,6 +1,6 @@
 'use client';
 
-import { Landscape, Flight, celebrate } from '@/components/diary-motion';
+import { Landscape, Flight, celebrate, setMotion } from '@/components/diary-motion';
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Link from 'next/link';
@@ -150,7 +150,7 @@ export default function HomePage() {
 
   const chooseEffects = (enabled: boolean) => {
     setEffectsEnabled(enabled);
-    window.localStorage.setItem('route-note-seasonal-effects', enabled ? 'on' : 'off');
+    setMotion(enabled);
   };
 
   const clearDraft = () => {
@@ -201,8 +201,8 @@ export default function HomePage() {
               <button type="button" className={themeStyle === 'character' ? 'is-selected' : ''} onClick={() => chooseThemeStyle('character')}>{text('캐릭터 테마', 'Character')}</button>
             </div>
             <div className="theme-menu-divider" />
-            <strong>{text('계절 효과', 'Seasonal effects')}</strong>
-            <div className="theme-style-choice" aria-label={text('계절 효과 선택', 'Choose seasonal effects')}>
+            <strong>{text('애니메이션', 'Animations')}</strong>
+            <div className="theme-style-choice" aria-label={text('애니메이션 선택', 'Choose animations')}>
               <button type="button" className={effectsEnabled ? 'is-selected' : ''} onClick={() => chooseEffects(true)}>{text('켜기', 'On')}</button>
               <button type="button" className={!effectsEnabled ? 'is-selected' : ''} onClick={() => chooseEffects(false)}>{text('끄기', 'Off')}</button>
             </div>
