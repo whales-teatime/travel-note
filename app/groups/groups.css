@@ -960,6 +960,17 @@
 .mg-calendar-tools button:first-child {
   margin-right: auto;
 }
+.mg-calendar-tools .mg-mark-busy[aria-pressed='false'] {
+  background: #fff2f5;
+  border-color: #efd6de;
+  color: #743e50;
+}
+.mg-calendar-tools .mg-mark-busy:hover:enabled,
+.mg-calendar-tools .mg-mark-busy[aria-pressed='true'] {
+  background: #f9dce5;
+  border-color: #dc9bb0;
+  color: #67283f;
+}
 .mg-dates button.today {
   outline: 2px solid #287a5b;
   outline-offset: -2px;

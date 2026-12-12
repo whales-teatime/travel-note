@@ -906,22 +906,22 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
             <button
               className="mg-btn"
               disabled={busy}
+              aria-pressed={mode === 'clear'}
+              onClick={() => toggleMode('clear')}
+            >
+              {mode === 'clear'
+                ? t('날짜 취소 종료', 'Exit clearing')
+                : t('안 되는 날짜 취소하기', 'Clear busy dates')}
+            </button>
+            <button
+              className="mg-btn mg-mark-busy"
+              disabled={busy}
               aria-pressed={mode === 'mark'}
               onClick={() => toggleMode('mark')}
             >
               {mode === 'mark'
                 ? t('날짜 고르기 종료', 'Exit marking')
                 : t('안 되는 날짜 고르기', 'Mark busy dates')}
-            </button>
-            <button
-              className="mg-btn"
-              disabled={busy}
-              aria-pressed={mode === 'clear'}
-              onClick={() => toggleMode('clear')}
-            >
-              {mode === 'clear'
-                ? t('취소 모드 종료', 'Exit clearing')
-                : t('불가 표시 취소 모드', 'Clear busy dates')}
             </button>
           </>
         )}
