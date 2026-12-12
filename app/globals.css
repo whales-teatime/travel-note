@@ -421,9 +421,14 @@
 }
 .match-link:hover, .match-link:focus-visible { background:color-mix(in srgb,var(--hero-ink) 87%,white); }
 .match-link:focus-visible { outline:2px solid #fff; outline-offset:3px; }
-@media (prefers-reduced-motion:no-preference) {
+.match-link:hover .match-mascot, .match-link:focus-visible .match-mascot {
+  animation:match-mascot-wiggle .44s steps(1,end) infinite;
+}
+@media (prefers-reduced-motion:reduce) {
+  .match-link { transition:none; }
   .match-link:hover .match-mascot, .match-link:focus-visible .match-mascot {
-    animation:match-mascot-wiggle .44s steps(1,end) infinite;
+    animation-duration:.6s;
+    animation-iteration-count:1;
   }
 }
 @keyframes match-mascot-wiggle {
