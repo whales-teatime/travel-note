@@ -3,6 +3,7 @@ export type Member = {
   name: string;
   // Missing month means no response. [] explicitly means available all month.
   months: Record<string, string[]>;
+  reasons?: Record<string, string>;
 };
 export type Idea = {
   id: string;
@@ -11,7 +12,10 @@ export type Idea = {
   author: string;
   planId?: string;
   start?: string;
+  allowedDays?: string[];
+  blockedDays?: string[];
 };
+export type GroupEntry = { id: string; name: string; locked: boolean };
 export type Group = {
   id: string;
   revision: number;
@@ -20,6 +24,9 @@ export type Group = {
   members: Member[];
   ideas: Idea[];
   me?: string;
+  locked: boolean;
+  invite?: string;
+  profileProtected?: boolean;
 };
 export const invitePattern = /^[0-9a-f]{36}$/;
 export function koreaToday(now = Date.now()) {
@@ -58,6 +65,7 @@ export function canStart(
   start: string,
   nights: number,
   today: string,
+  constraints?: Pick<Idea, 'allowedDays' | 'blockedDays'>,
 ) {
   if (
     !members.length ||
@@ -68,6 +76,12 @@ export function canStart(
     return false;
   for (let i = 0; i <= nights; i++) {
     const day = datePlus(start, i);
+    if (constraints?.blockedDays?.includes(day)) return false;
+    if (
+      constraints?.allowedDays?.length &&
+      !constraints.allowedDays.includes(day)
+    )
+      return false;
     if (
       !members.every((m) => {
         const busy = m.months[day.slice(0, 7)];

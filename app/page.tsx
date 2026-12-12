@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Link from 'next/link';
-import { Activity, ArrowRight, BookOpen, CalendarCheck2, ChevronDown, Compass, LockKeyhole, LogOut, MapPin, MessageSquareText, Plane, Settings2, Trash2 } from 'lucide-react';
+import Image from 'next/image';
+import { Activity, ArrowRight, BookOpen, ChevronDown, Compass, LockKeyhole, LogOut, MapPin, MessageSquareText, Plane, Settings2, Trash2 } from 'lucide-react';
 import type { PlanSummary } from '@/components/plan-library';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -224,7 +225,7 @@ export default function HomePage() {
         <Link className="departure-card domestic-card" href="/plan/new?mode=domestic"><span className="departure-icon"><Compass /></span><span className="departure-copy"><strong>{text('국내로!', 'Around Korea!')}</strong><small>{text('가까운 곳부터 오늘을 채워요', 'Map out your next Korean adventure.')}</small></span><ArrowRight className="departure-arrow" /><span className="sparkle-burst" aria-hidden="true">✦　✿　✧　❀　✦　❋</span></Link>
         <Link className="departure-card overseas-card" href="/plan/new?mode=overseas"><span className="departure-icon"><Plane /></span><span className="departure-copy"><strong>{text('해외로!', 'Explore the world!')}</strong><small>{text('여권 챙기고 세계지도로 출발', 'Plan your next adventure anywhere.')}</small></span><ArrowRight className="departure-arrow" /><span className="plane-trail" aria-hidden="true">·　·　·　✈</span></Link>
       </div>
-      <Link className="match-link" href="/groups"><CalendarCheck2 />{text('일정 맞추기', 'Find a date')}<ArrowRight /></Link>
+      <Link className="match-link" href="/groups"><span className="match-mascot"><Image src="/group-mascot.webp" alt="" width={456} height={673} unoptimized /></span>{text('근데 우리 언제 감..?', 'So… when are we going?')}<ArrowRight /></Link>
       {hasDraft && <div className="draft-pill"><span><small>{text('이 기기에 남은 초안', 'Draft on this device')}</small><strong>{draftTitle || text('이 기기의 여행 초안', 'Untitled trip draft')}</strong></span><div className="draft-pill-actions"><Link className="draft-pill-action" href="/plan/new?draft=1">{text('계속 쓰기', 'Continue')}<ArrowRight /></Link><button type="button" onClick={clearDraft}>{text('초안 삭제', 'Delete draft')}</button></div></div>}
     </section>
     <WhaleSupportButton />

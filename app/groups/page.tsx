@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  LockKeyhole,
   Globe2,
   MapPin,
   Pencil,
@@ -28,6 +29,7 @@ import {
   monthDates,
   monthPlus,
   type Group,
+  type GroupEntry,
   type Idea,
 } from '@/lib/travel-groups';
 import './groups.css';
@@ -35,6 +37,9 @@ import './groups.css';
 type Entry = { id: string; name: string };
 type Result = {
   group?: Group;
+  locked?: { id: string; name: string; legacy: boolean };
+  accessProof?: string;
+  memberToken?: string;
   code?: string;
   editToken?: string;
   deleted?: boolean;
@@ -94,6 +99,18 @@ function errors(t: TextFn): Record<string, string> {
       'Check the destination and availability.',
     ),
     denied: t('권한을 확인해 주세요.', 'You do not have permission.'),
+    'group-password': t(
+      '모임 비밀번호를 확인해 주세요.',
+      'Check the group password.',
+    ),
+    'profile-password': t(
+      '별명 비밀번호를 확인해 주세요.',
+      'Check your nickname password.',
+    ),
+    'legacy-profile': t(
+      '이 별명은 비밀번호가 없어요. 처음 참여한 브라우저에서 설정해 주세요.',
+      'Set a password in the browser where you originally joined.',
+    ),
     invalid: t('입력한 내용을 다시 확인해 주세요.', 'Check your entries.'),
   };
 }
@@ -101,7 +118,11 @@ function errors(t: TextFn): Record<string, string> {
 export default function GroupsPage() {
   const { language } = useLanguage();
   const t: TextFn = (ko, en) => tr(language, ko, en);
-  const [groups, setGroups] = useState<Entry[]>([]);
+  const [legacyGroups, setLegacyGroups] = useState<Entry[]>([]);
+  const [locked, setLocked] = useState<Result['locked']>();
+  const [profilePassword, setProfilePassword] = useState('');
+  const [groupPassword, setGroupPassword] = useState('');
+  const [selectedProfile, setSelectedProfile] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const [group, setGroup] = useState<Group>();
   const [busy, setBusy] = useState(false);
@@ -118,14 +139,8 @@ export default function GroupsPage() {
   }, [notice]);
   const seq = useRef(0);
   const token = useRef('');
+  const accessProof = useRef('');
   const inFlight = useRef(false);
-
-  function remember(id: string, entry?: Entry) {
-    const rest = recent().filter((g) => g.id !== id);
-    const next = entry ? [entry, ...rest] : rest;
-    localStorage.setItem(historyKey, JSON.stringify(next));
-    setGroups(next);
-  }
 
   const send: Send = async (data) => {
     if (inFlight.current) return;
@@ -143,6 +158,7 @@ export default function GroupsPage() {
           ...data,
           id: active,
           token: token.current,
+          accessProof: accessProof.current,
           revision: group?.revision,
         }),
       });
@@ -150,14 +166,19 @@ export default function GroupsPage() {
       if (request !== seq.current) return;
       if (!response.ok) {
         setProblem(result.code || 'offline');
-        if (result.code === 'missing' && active) remember(active);
         if (response.status === 429)
           setError(t('잠시 후 다시 시도해 주세요.', 'Try again in a moment.'));
         return;
       }
+      if (result.locked) {
+        setLocked(result.locked);
+        setGroup(undefined);
+        return;
+      }
+      if (result.accessProof) accessProof.current = result.accessProof;
+      if (result.memberToken) token.current = result.memberToken;
       const next = result.group;
       if ((result.deleted || data.action === 'leave') && active) {
-        remember(active);
         localStorage.removeItem(memberKey(active));
         window.location.assign('/groups');
         return;
@@ -165,7 +186,6 @@ export default function GroupsPage() {
       if (!next) throw new Error();
       if (next.me) {
         localStorage.setItem(memberKey(next.id), token.current);
-        remember(next.id, { id: next.id, name: next.name });
       }
       if (data.action === 'create') {
         window.history.replaceState(null, '', '#' + next.id);
@@ -181,7 +201,17 @@ export default function GroupsPage() {
           window.location.assign('/plan/' + planId);
         }
       }
+      setLocked(undefined);
       setGroup(next);
+      setSelectedProfile('');
+      setProfilePassword('');
+      setGroupPassword('');
+      if (
+        data.action === 'profile-password' ||
+        data.action === 'group-password'
+      ) {
+        setNotice(t('비밀번호 설정을 저장했어요.', 'Password settings saved.'));
+      }
       if (data.action === 'month')
         setNotice(t('내 일정을 저장했어요.', 'Your availability is saved.'));
       if (data.action === 'read' && group)
@@ -207,6 +237,11 @@ export default function GroupsPage() {
       setName('');
       setInvite('');
       setGroupName('');
+      setLocked(undefined);
+      setSelectedProfile('');
+      setGroupPassword('');
+      setProfilePassword('');
+      accessProof.current = '';
       seq.current++;
       inFlight.current = false;
       setBusy(false);
@@ -215,13 +250,12 @@ export default function GroupsPage() {
       setNotice('');
       const hash = window.location.hash.slice(1);
       setGroup(undefined);
-      setGroups(recent());
+      setLegacyGroups(recent());
       const id = invitePattern.test(hash) ? hash : '';
       setActive(id);
       if (hash && !id) setProblem('missing');
       try {
         token.current = (id && localStorage.getItem(memberKey(id))) || newKey();
-        localStorage.setItem(historyKey, JSON.stringify(recent()));
       } catch {
         setError('브라우저 저장 공간을 허용해 주세요. Enable browser storage.');
       }
@@ -239,7 +273,8 @@ export default function GroupsPage() {
     if (active) load();
   }, [active]);
   async function share() {
-    const url = window.location.origin + '/groups#' + active;
+    if (!group?.invite) return;
+    const url = window.location.origin + '/groups#' + group.invite;
     try {
       await navigator.clipboard.writeText(url);
       setNotice(
@@ -252,6 +287,23 @@ export default function GroupsPage() {
       window.prompt(t('초대 링크를 복사하세요.', 'Copy this link.'), url);
     }
   }
+  function switchProfile() {
+    if (!group || !active) return;
+    if (
+      !window.confirm(
+        t(
+          '이 브라우저에서 내 별명으로 나갈까요? 저장한 일정은 남아요.',
+          'Sign out of this nickname? Your saved dates will stay.',
+        ),
+      )
+    )
+      return;
+    localStorage.removeItem(memberKey(active));
+    localStorage.removeItem(memberKey(group.id));
+    if (group.invite) localStorage.removeItem(memberKey(group.invite));
+    window.location.reload();
+  }
+
   const message =
     error ||
     (problem &&
@@ -263,18 +315,25 @@ export default function GroupsPage() {
           <a href={active ? '/groups' : '/'}>
             <ArrowLeft />
             {active
-              ? t('내 모임', 'My groups')
+              ? t('모임 목록', 'Groups')
               : t('여행을 떠나요', 'Let’s Travel')}
           </a>
           <span>
             <CalendarCheck2 />
-            {t('일정 맞추기', 'Find a date')}
+            {t('근데 우리 언제 감..?', 'So… when are we going?')}
           </span>
           {group?.me ? (
-            <button className="mg-btn" onClick={share}>
-              <Copy />
-              {t('초대 링크', 'Copy invite')}
-            </button>
+            <div className="mg-header-actions">
+              <button className="mg-btn" onClick={share}>
+                <Copy />
+                {t('초대 링크', 'Copy invite')}
+              </button>
+              {group.profileProtected && (
+                <button className="mg-text" onClick={switchProfile}>
+                  {t('별명 전환', 'Switch nickname')}
+                </button>
+              )}
+            </div>
           ) : (
             <span />
           )}
@@ -293,13 +352,13 @@ export default function GroupsPage() {
         ) : (
           notice && <output className="mg-note">{notice}</output>
         )}
-        {active === null || (active && !group && !message) ? (
+        {active === null || (active && !group && !locked && !message) ? (
           <output>{t('달력을 펼치는 중…', 'Opening calendar…')}</output>
         ) : !active ? (
           <div className="mg-index">
             <section>
               <div className="mg-banner">
-                <h1>{t('우리, 언제 떠날까?', 'When can we go?')}</h1>
+                <h1>{t('근데 우리 언제 감..?', 'So… when are we going?')}</h1>
                 <p>
                   {t(
                     '모임마다 달력 하나, 떠나고 싶은 여행은 여러 개.',
@@ -307,49 +366,24 @@ export default function GroupsPage() {
                   )}
                 </p>
               </div>
-              <div className="mg-row">
-                <h2>
-                  {t('내 모임', 'My groups')} <em>{groups.length}</em>
-                </h2>
-                <small>
-                  {t('이 브라우저에서 참여한 모임', 'Joined in this browser')}
-                </small>
-              </div>
-              {groups.map((g) => (
-                <div className="mg-recent" key={g.id}>
-                  <a href={'#' + g.id}>
-                    <Users />
-                    {g.name}
-                    <ArrowRight />
-                  </a>
-                  <button
-                    className="mg-icon"
-                    aria-label={
-                      g.name + t(' 목록에서 숨기기', ' Hide from list')
-                    }
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          t(
-                            '목록에서만 숨길까요? 다시 열려면 초대 링크가 필요해요.',
-                            'Hide this group? Save the invite link first.',
-                          ),
-                        )
-                      )
-                        remember(g.id);
-                    }}
-                  >
-                    <X />
-                  </button>
-                </div>
-              ))}
-              {!groups.length && (
-                <p className="mg-blank">
-                  {t(
-                    '모임을 만들거나 초대 링크로 참여하면 여기에 보여요.',
-                    'Create a group or join via an invite link to see it here.',
-                  )}
-                </p>
+              <GroupDirectory t={t} />
+              {legacyGroups.length > 0 && (
+                <details>
+                  <summary>
+                    {t(
+                      '이 브라우저에 저장된 이전 모임',
+                      'Groups saved in this browser',
+                    )}
+                  </summary>
+                  {legacyGroups.map((g) => (
+                    <div className="mg-recent" key={g.id}>
+                      <a href={'#' + g.id}>
+                        {g.name}
+                        <ArrowRight />
+                      </a>
+                    </div>
+                  ))}
+                </details>
               )}
             </section>
             <section className="mg-card">
@@ -360,7 +394,13 @@ export default function GroupsPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void send({ action: 'create', groupName, name });
+                  void send({
+                    action: 'create',
+                    groupName,
+                    name,
+                    groupPassword,
+                    profilePassword,
+                  });
                 }}
               >
                 <label>
@@ -386,8 +426,26 @@ export default function GroupsPage() {
                     onChange={(e) => setName(e.target.value)}
                   />
                 </label>
+                <PasswordField
+                  label={t('내 별명 비밀번호', 'My nickname password')}
+                  value={profilePassword}
+                  onChange={setProfilePassword}
+                  required
+                  newPassword
+                />
+                <PasswordField
+                  label={t('모임 비밀번호 (선택)', 'Group password (optional)')}
+                  value={groupPassword}
+                  onChange={setGroupPassword}
+                  newPassword
+                />
                 <button
-                  disabled={busy || !name.trim() || !groupName.trim()}
+                  disabled={
+                    busy ||
+                    !name.trim() ||
+                    !groupName.trim() ||
+                    !profilePassword.trim()
+                  }
                   className="mg-btn solid"
                 >
                   <Plus />
@@ -396,8 +454,8 @@ export default function GroupsPage() {
               </form>
               <p className="mg-hint">
                 {t(
-                  '초대 링크를 받은 사람은 참여해서 별명과 안 되는 날을 볼 수 있어요. 이 브라우저의 저장 정보를 지우면 내 권한도 사라져요.',
-                  'Anyone with the link can join and see names and blocked dates. Clearing browser data removes your access rights.',
+                  '목록에는 모임 이름이 보여요. 모임 비밀번호를 설정하면 일정은 비밀번호나 초대 링크로 열 수 있어요.',
+                  'The directory shows your group name. Set a group password to require it or an invite link to see schedules.',
                 )}
               </p>
               <details>
@@ -424,45 +482,142 @@ export default function GroupsPage() {
               </details>
             </section>
           </div>
-        ) : group && !group.me ? (
+        ) : locked ? (
           <section className="mg-card mg-join">
-            <h1>{group.name}</h1>
-            <p>
-              {t(
-                '초대 링크로 참여한 사람에게 내 별명과 안 되는 날이 보여요. 참여한 브라우저에서 수정할 수 있어요.',
-                'Anyone who joins with this link can see your nickname and busy days. Use this browser to edit them.',
-              )}
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send({ action: 'join', name });
-              }}
-            >
-              <label>
-                {t('내 별명', 'My nickname')}
-                <input
+            <h1>{locked.name}</h1>
+            {locked.legacy ? (
+              <p>
+                {t(
+                  '기존 모임이에요. 초대 링크 또는 처음 참여한 브라우저에서 열어 주세요.',
+                  'Open this existing group with an invite or the browser where you joined.',
+                )}
+              </p>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send({ action: 'unlock', groupPassword });
+                }}
+              >
+                <PasswordField
+                  label={t('모임 비밀번호', 'Group password')}
+                  value={groupPassword}
+                  onChange={setGroupPassword}
                   required
-                  maxLength={24}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
                 />
-              </label>
-              <button className="mg-btn solid" disabled={busy || !name.trim()}>
-                {t('모임 참여하기', 'Join group')}
-                <ArrowRight />
-              </button>
-            </form>
+                <button
+                  className="mg-btn solid"
+                  disabled={busy || !groupPassword.trim()}
+                >
+                  {t('모임 열기', 'Open group')}
+                </button>
+              </form>
+            )}
           </section>
         ) : group ? (
-          <Board
-            key={group.id}
-            group={group}
-            t={t}
-            send={send}
-            busy={busy}
-            en={language === 'en'}
-          />
+          <>
+            {!group.me && (
+              <section className="mg-card mg-profile">
+                <h2>{t('내 별명으로 참여', 'Continue as yourself')}</h2>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void send({
+                      action: 'login',
+                      member: selectedProfile,
+                      profilePassword,
+                    });
+                  }}
+                >
+                  <label>
+                    {t('내 별명 선택', 'Choose your nickname')}
+                    <select
+                      required
+                      value={selectedProfile}
+                      onChange={(e) => {
+                        setSelectedProfile(e.target.value);
+                        setProfilePassword('');
+                      }}
+                    >
+                      <option value="">
+                        {t('별명 선택', 'Select a nickname')}
+                      </option>
+                      {group.members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {selectedProfile && (
+                    <PasswordField
+                      label={t('내 별명 비밀번호', 'My nickname password')}
+                      value={profilePassword}
+                      onChange={setProfilePassword}
+                      required
+                    />
+                  )}
+                  <button
+                    className="mg-btn solid"
+                    disabled={
+                      busy || !selectedProfile || !profilePassword.trim()
+                    }
+                  >
+                    {t('내 일정 수정하기', 'Edit my availability')}
+                  </button>
+                </form>
+                <details
+                  onToggle={(e) => {
+                    if (e.currentTarget.open) {
+                      setSelectedProfile('');
+                      setProfilePassword('');
+                    }
+                  }}
+                >
+                  <summary>
+                    {t('새 별명으로 참여', 'Join with a new nickname')}
+                  </summary>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void send({ action: 'join', name, profilePassword });
+                    }}
+                  >
+                    <label>
+                      {t('내 별명', 'My nickname')}
+                      <input
+                        required
+                        maxLength={24}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </label>
+                    <PasswordField
+                      label={t('내 별명 비밀번호', 'My nickname password')}
+                      value={profilePassword}
+                      onChange={setProfilePassword}
+                      required
+                      newPassword
+                    />
+                    <button
+                      className="mg-btn solid"
+                      disabled={busy || !name.trim() || !profilePassword.trim()}
+                    >
+                      {t('모임 참여하기', 'Join group')}
+                    </button>
+                  </form>
+                </details>
+              </section>
+            )}
+            <Board
+              key={group.id + ':' + (group.me || '')}
+              group={group}
+              t={t}
+              send={send}
+              busy={busy}
+              en={language === 'en'}
+            />
+          </>
         ) : null}
       </div>
     </main>
@@ -483,7 +638,13 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const [draft, setDraft] = useState<string[] | null>(null);
   const [selected, setSelected] = useState('');
   const [start, setStart] = useState('');
+  const [picking, setPicking] = useState('');
+  const [dragging, setDragging] = useState('');
+  const [dragOver, setDragOver] = useState('');
+  const [dropError, setDropError] = useState('');
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const formAnchor = useRef<HTMLDivElement>(null);
+  const calendarAnchor = useRef<HTMLElement>(null);
   useEffect(() => {
     if (start) formAnchor.current?.scrollIntoView({ block: 'nearest' });
   }, [start]);
@@ -491,9 +652,9 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const [editing, setEditing] = useState<Idea>();
   const [inspected, setInspected] = useState('');
   const [showAll, setShowAll] = useState(false);
-  const me = group.members.find((m) => m.id === group.me)!;
-  const owner = group.owner === me.id;
-  const saved = me.months[month];
+  const me = group.members.find((m) => m.id === group.me);
+  const owner = group.owner === me?.id;
+  const saved = me?.months[month];
   const mine = draft ?? saved ?? [];
   const dates = monthDates(month);
   const idea =
@@ -503,7 +664,9 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const pending = group.members.length - answered;
   const choices =
     idea && !pending
-      ? dates.filter((d) => canStart(group.members, d, idea.nights, today))
+      ? dates.filter((d) =>
+          canStart(group.members, d, idea.nights, today, idea),
+        )
       : [];
   const nextMissing =
     idea &&
@@ -524,6 +687,61 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     en ? 'en-US' : 'ko-KR',
     { year: 'numeric', month: 'long', timeZone: 'UTC' },
   );
+  const savedReasons = Object.fromEntries(
+    (saved || [])
+      .filter((day) => me?.reasons?.[day])
+      .map((day) => [day, me?.reasons?.[day] || '']),
+  );
+  const myReasons = draft ? reasons : savedReasons;
+
+  function tryDate(id: string, startDay: string) {
+    setDropError('');
+    setPicking('');
+    setStart('');
+    const trip = group.ideas.find((item) => item.id === id && !item.planId);
+    if (!trip) return;
+    setSelected(id);
+    if (draft) {
+      setDropError(
+        t(
+          '내 일정 변경을 먼저 저장해 주세요.',
+          'Save your availability changes first.',
+        ),
+      );
+      return;
+    }
+    if (!canStart(group.members, startDay, trip.nights, today, trip)) {
+      for (let i = 0; i <= trip.nights; i++) {
+        const day = datePlus(startDay, i);
+        if (!canStart(group.members, day, 0, today, trip)) {
+          const unavailable = group.members
+            .filter((m) => m.months[day.slice(0, 7)]?.includes(day))
+            .map((m) => m.name);
+          const reason =
+            day < today
+              ? t('지난 날짜예요.', 'This date has passed.')
+              : trip.blockedDays?.includes(day) ||
+                  (trip.allowedDays?.length && !trip.allowedDays.includes(day))
+                ? t(
+                    '이 여행의 가능 날짜에 포함되지 않아요.',
+                    'This date is outside the trip’s available days.',
+                  )
+                : unavailable.length
+                  ? t('이 날 일정이 겹쳐요. ', 'Unavailable: ') +
+                    unavailable.join(', ')
+                  : t(
+                      '아직 응답하지 않은 멤버가 있어요.',
+                      'Some members have not responded.',
+                    );
+          setDropError(format(day) + ' · ' + reason);
+          break;
+        }
+      }
+      return;
+    }
+    if (!dates.slice(0, 4).includes(startDay)) setShowAll(true);
+    setStart(startDay);
+  }
   function change(offset: number) {
     if (
       draft &&
@@ -536,6 +754,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     )
       return;
     setMonth(monthPlus(month, offset));
+    setDropError('');
     setDraft(null);
     setStart('');
     setInspected('');
@@ -548,12 +767,16 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         month,
         days: mine,
         previous: saved ?? null,
+        previousReasons: savedReasons,
+        reasons: Object.fromEntries(
+          Object.entries(myReasons).filter(([day]) => mine.includes(day)),
+        ),
       })
     )
       setDraft(null);
   }
   const calendar = (
-    <section className="mg-card mg-calendar">
+    <section className="mg-card mg-calendar" ref={calendarAnchor}>
       <div className="mg-row">
         <button
           className="mg-icon"
@@ -573,10 +796,18 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           <ChevronRight />
         </button>
       </div>
+      {picking && (
+        <p className="mg-instruction">
+          {t('여행 출발일을 눌러 주세요.', 'Choose a trip departure date.')}{' '}
+          <button className="mg-text" onClick={() => setPicking('')}>
+            {t('취소', 'Cancel')}
+          </button>
+        </p>
+      )}
       <p className="mg-instruction">
         {t(
-          '내가 안 되는 날을 눌러 주세요. 한 번 더 누르면 취소돼요.',
-          'Tap the days you can’t make it. Tap again to undo.',
+          '날짜를 눌러 안 되는 날을 표시하세요. 여행 카드를 날짜 위에 놓아 일정도 맞춰볼 수 있어요.',
+          'Tap to mark a busy day, or drag a trip onto a date to check it.',
         )}
       </p>
       <div className="mg-dates">
@@ -589,7 +820,12 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         {dates.map((day, index) => {
           const people = blocked(day),
             picked = mine.includes(day);
-          const unavailable = people.map((m) => m.name).join(', ');
+          const unavailable = people
+            .map((m) => {
+              const reason = m === me ? myReasons[day] : m.reasons?.[day];
+              return reason ? m.name + ' (' + reason + ')' : m.name;
+            })
+            .join(', ');
           const possible = !draft && !pending && !people.length && day >= today;
           const highlight =
             start &&
@@ -599,7 +835,25 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           return (
             <button
               key={day}
-              disabled={busy || day < today}
+              disabled={busy}
+              onDragOver={(e) => {
+                if (dragging) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setDragOver(day);
+                }
+              }}
+              onDragLeave={() =>
+                setDragOver((current) => (current === day ? '' : current))
+              }
+              onDrop={(e) => {
+                if (dragging) {
+                  e.preventDefault();
+                  tryDate(dragging, day);
+                  setDragging('');
+                  setDragOver('');
+                }
+              }}
               aria-pressed={picked}
               aria-label={
                 format(day) + (unavailable ? ' · ' + unavailable : '')
@@ -616,24 +870,29 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 possible ? 'free' : '',
                 highlight ? 'range' : '',
                 day === today ? 'today' : '',
+                dragOver === day ? 'drop-target' : '',
+                day < today ? 'past' : '',
               ].join(' ')}
               onClick={() => {
                 setStart('');
                 setInspected(day);
-                setDraft(
-                  picked
-                    ? mine.filter((v) => v !== day)
-                    : [...mine, day].sort(),
-                );
+                if (picking) {
+                  tryDate(picking, day);
+                  return;
+                }
+                if (!me || day < today) return;
+                setDropError('');
+                if (!draft) setReasons(savedReasons);
+                if (!picked) setDraft([...mine, day].sort());
               }}
             >
               {Number(day.slice(-2))}
               <span>
                 {people.length ? (
                   <>
-                    {picked && <X />}
-                    {people.length}
-                    {t('명', '')}
+                    <span className="mg-day-names">
+                      {people.map((m) => m.name).join(', ')}
+                    </span>
                   </>
                 ) : possible ? (
                   <Check />
@@ -648,53 +907,96 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         <span>{t('다른 멤버가 안 돼요', 'Others busy')}</span>
         <span>{t('모두 가능', 'All free')}</span>
       </div>
-      {inspected && (
-        <small>
-          {format(inspected)} ·{' '}
-          {blocked(inspected)
-            .map((m) => m.name)
-            .join(', ') || t('불가 표시 없음', 'No conflicts')}
-        </small>
+      {dropError && (
+        <p className="mg-date-error" role="alert">
+          {dropError}
+        </p>
       )}
-      <div className="mg-actions">
-        <small>
-          {draft
-            ? t('저장 전', 'Unsaved')
-            : saved
-              ? t('이번 달 응답 완료', 'Month saved')
-              : t(
-                  '모두 가능해도 저장해 주세요.',
-                  'Save even if all days work.',
-                )}
-        </small>
-        {draft && (
+      {inspected && (
+        <div className="mg-day-detail">
+          <strong>{format(inspected)}</strong>
+          {blocked(inspected).map((m) => {
+            const reason =
+              m === me ? myReasons[inspected] : m.reasons?.[inspected];
+            return (
+              <small key={m.id}>
+                {m.name}
+                {reason && ' · ' + reason}
+              </small>
+            );
+          })}
+          {me && mine.includes(inspected) && inspected >= today && (
+            <label>
+              {t('안 되는 사유 (선택)', 'Reason (optional)')}
+              <input
+                maxLength={120}
+                value={myReasons[inspected] || ''}
+                onChange={(e) => {
+                  setDraft(mine);
+                  setReasons({ ...myReasons, [inspected]: e.target.value });
+                }}
+              />
+              <button
+                type="button"
+                className="mg-text"
+                onClick={() => {
+                  setDraft(mine.filter((day) => day !== inspected));
+                  setReasons(
+                    Object.fromEntries(
+                      Object.entries(myReasons).filter(
+                        ([day]) => day !== inspected,
+                      ),
+                    ),
+                  );
+                }}
+              >
+                {t('불가 표시 취소', 'Clear busy day')}
+              </button>
+            </label>
+          )}
+        </div>
+      )}
+      {me && (
+        <div className="mg-actions">
+          <small>
+            {draft
+              ? t('저장 전', 'Unsaved')
+              : saved
+                ? t('이번 달 응답 완료', 'Month saved')
+                : t(
+                    '모두 가능해도 저장해 주세요.',
+                    'Save even if all days work.',
+                  )}
+          </small>
+          {draft && (
+            <button
+              className="mg-text"
+              onClick={() => {
+                setDraft(null);
+                setInspected('');
+              }}
+              disabled={busy}
+            >
+              {t('되돌리기', 'Undo')}
+            </button>
+          )}
           <button
-            className="mg-text"
-            onClick={() => {
-              setDraft(null);
-              setInspected('');
-            }}
-            disabled={busy}
+            className="mg-btn solid"
+            disabled={busy || !me || (!draft && !!saved)}
+            onClick={saveMonth}
           >
-            {t('되돌리기', 'Undo')}
+            <Check />
+            {saved && !draft
+              ? t('저장됨', 'Saved')
+              : mine.length
+                ? t(
+                    '안 되는 날 ' + mine.length + '일 저장',
+                    'Save ' + mine.length + ' busy days',
+                  )
+                : t('이번 달 모두 가능', 'Free all month')}
           </button>
-        )}
-        <button
-          className="mg-btn solid"
-          disabled={busy || (!draft && !!saved)}
-          onClick={saveMonth}
-        >
-          <Check />
-          {saved && !draft
-            ? t('저장됨', 'Saved')
-            : mine.length
-              ? t(
-                  '안 되는 날 ' + mine.length + '일 저장',
-                  'Save ' + mine.length + ' busy days',
-                )
-              : t('이번 달 모두 가능', 'Free all month')}
-        </button>
-      </div>
+        </div>
+      )}
       <div className="mg-members">
         <div className="mg-row">
           <h3>
@@ -717,7 +1019,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           <div key={m.id} className="mg-person">
             <strong>
               {m.name}
-              {m.id === me.id && t(' (나)', ' (me)')}
+              {m.id === me?.id && t(' (나)', ' (me)')}
               {m.id === group.owner && <em>{t('모임장', 'Host')}</em>}
             </strong>
             <span className={m.months[month] ? '' : 'pending'}>
@@ -771,20 +1073,22 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         <aside>
           <section className="mg-card mg-ideas">
             <div className="mg-row">
-              <h2>{t('모임 여행', 'Group trips')}</h2>
-              <button
-                className="mg-btn"
-                disabled={busy}
-                onClick={() => {
-                  setEditing(undefined);
-                  setAdding(!adding && !editing);
-                }}
-              >
-                {adding || editing ? <X /> : <Plus />}
-                {adding || editing
-                  ? t('닫기', 'Close')
-                  : t('여행 추가', 'Add trip')}
-              </button>
+              <h2>{t('여행 계획', 'Trip plans')}</h2>
+              {me && (
+                <button
+                  className="mg-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditing(undefined);
+                    setAdding(!adding && !editing);
+                  }}
+                >
+                  {adding || editing ? <X /> : <Plus />}
+                  {adding || editing
+                    ? t('닫기', 'Close')
+                    : t('여행 추가', 'Add trip')}
+                </button>
+              )}
             </div>
             {(adding || editing) && (
               <IdeaForm
@@ -822,6 +1126,18 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 <div
                   className={'mg-idea ' + (idea === i ? 'active' : '')}
                   key={i.id}
+                  draggable={!i.planId && !busy}
+                  onDragStart={(e) => {
+                    if (!i.planId) {
+                      e.dataTransfer.setData('text/plain', i.title);
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDragging(i.id);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDragging('');
+                    setDragOver('');
+                  }}
                 >
                   {i.planId && i.start ? (
                     <a href={'/plan/' + i.planId}>
@@ -845,6 +1161,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                           setSelected(i.id);
                           setStart('');
                           setShowAll(false);
+                          setDropError('');
                         }}
                       >
                         <span>
@@ -853,7 +1170,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                         </span>
                         <em>{duration(i.nights, t)}</em>
                       </button>
-                      {(owner || i.author === me.id) && (
+                      {(owner || i.author === me?.id) && (
                         <>
                           <button
                             className="mg-icon"
@@ -900,6 +1217,17 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               <p className="mg-hint">
                 {idea.title} · {duration(idea.nights, t)}
               </p>
+              <button
+                className="mg-btn"
+                disabled={busy}
+                onClick={() => {
+                  setDropError('');
+                  setPicking(idea.id);
+                  calendarAnchor.current?.scrollIntoView({ block: 'start' });
+                }}
+              >
+                {t('달력에서 출발일 고르기', 'Choose a date on the calendar')}
+              </button>
               {draft ? (
                 <p>
                   {t(
@@ -983,38 +1311,35 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           )}
         </aside>
       </div>
-      <div className="mg-end">
-        <small>
-          {t(
-            '초대 링크와 이 브라우저의 저장 정보를 보관해 주세요.',
-            'Keep your invite link and browser data.',
-          )}
-        </small>
-        <button
-          className="mg-text"
-          disabled={busy}
-          onClick={() => {
-            if (
-              window.confirm(
-                owner
-                  ? t(
-                      '모임과 멤버의 응답을 모두 삭제할까요? 확정한 계획은 남아요.',
-                      'Delete this group and all responses? Saved plans remain.',
-                    )
-                  : t(
-                      '내 응답을 지우고 모임에서 나갈까요?',
-                      'Remove your responses and leave?',
-                    ),
+      {me && (
+        <div className="mg-end">
+          <GroupPasswords {...{ group, t, send, busy, owner }} />
+          <button
+            className="mg-text"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  owner
+                    ? t(
+                        '모임과 멤버의 응답을 모두 삭제할까요? 확정한 계획은 남아요.',
+                        'Delete this group and all responses? Saved plans remain.',
+                      )
+                    : t(
+                        '내 응답을 지우고 모임에서 나갈까요?',
+                        'Remove your responses and leave?',
+                      ),
+                )
               )
-            )
-              void send({ action: owner ? 'delete' : 'leave' });
-          }}
-        >
-          {owner
-            ? t('모임 삭제', 'Delete group')
-            : t('모임 나가기', 'Leave group')}
-        </button>
-      </div>
+                void send({ action: owner ? 'delete' : 'leave' });
+            }}
+          >
+            {owner
+              ? t('모임 삭제', 'Delete group')
+              : t('모임 나가기', 'Leave group')}
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -1034,6 +1359,8 @@ function IdeaForm({
 }) {
   const [title, setTitle] = useState(editing?.title || '');
   const [nights, setNights] = useState(editing?.nights ?? 1);
+  const [allowedDays, setAllowedDays] = useState(editing?.allowedDays || []);
+  const [blockedDays, setBlockedDays] = useState(editing?.blockedDays || []);
   return (
     <form
       className="mg-subform"
@@ -1044,6 +1371,8 @@ function IdeaForm({
           idea: editing?.id,
           title,
           nights,
+          allowedDays,
+          blockedDays,
         });
         if (result) added(editing?.id || result.ideas[0].id);
       }}
@@ -1058,6 +1387,9 @@ function IdeaForm({
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
+      <TravelDateFields
+        {...{ allowedDays, blockedDays, setAllowedDays, setBlockedDays, t }}
+      />
       <div className="mg-row">
         <select
           aria-label={t('여행 기간', 'Duration')}
@@ -1170,5 +1502,373 @@ function ConfirmForm({
         <ArrowRight />
       </button>
     </form>
+  );
+}
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  required,
+  newPassword,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+  newPassword?: boolean;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        type="password"
+        maxLength={100}
+        autoComplete={newPassword ? 'new-password' : 'current-password'}
+        {...{ value, required }}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+
+function GroupDirectory({ t }: { t: TextFn }) {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [items, setItems] = useState<GroupEntry[]>([]);
+  const [after, setAfter] = useState('');
+  const [next, setNext] = useState('');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
+  useEffect(() => {
+    const request = new AbortController();
+    async function loadDirectory() {
+      try {
+        const response = await fetch(
+          '/api/groups?' + new URLSearchParams({ q: search, after }),
+          { signal: request.signal },
+        );
+        if (!response.ok) throw new Error();
+        const data = await readJsonResponse<{
+          items: GroupEntry[];
+          next?: string;
+        }>(response);
+        if (request.signal.aborted) return;
+        setItems(data.items);
+        setNext(data.next || '');
+        setStatus('ready');
+      } catch {
+        if (!request.signal.aborted) setStatus('error');
+      }
+    }
+    void loadDirectory();
+    return () => request.abort();
+  }, [search, after, page]);
+  return (
+    <section className="mg-directory">
+      <h2>{t('모임 목록', 'Groups')}</h2>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSearch(query.trim());
+          setAfter('');
+          setPage(page + 1);
+          setStatus('loading');
+        }}
+      >
+        <div className="mg-row">
+          <input
+            aria-label={t('모임 이름 검색', 'Search groups')}
+            placeholder={t('모임 이름 검색', 'Search groups')}
+            value={query}
+            maxLength={48}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button className="mg-btn">{t('검색', 'Search')}</button>
+        </div>
+      </form>
+      {status === 'error' && (
+        <p>
+          {t(
+            '모임 목록을 불러오지 못했어요. 다시 검색해 주세요.',
+            'Could not load groups. Try searching again.',
+          )}
+        </p>
+      )}
+      {status === 'loading' && <output>{t('불러오는 중…', 'Loading…')}</output>}
+      {status === 'ready' && !items.length && (
+        <p className="mg-blank">
+          {t('표시할 모임이 없어요.', 'No groups found.')}
+        </p>
+      )}
+      {status === 'ready' &&
+        items.map((g) => (
+          <div className="mg-recent" key={g.id}>
+            <a href={'#' + g.id}>
+              <Users />
+              {g.name}
+              {g.locked && (
+                <LockKeyhole aria-label={t('보호된 모임', 'Protected group')} />
+              )}
+              <ArrowRight />
+            </a>
+          </div>
+        ))}
+      {status === 'ready' && (
+        <div className="mg-row">
+          {after && (
+            <button
+              className="mg-text"
+              onClick={() => {
+                setAfter('');
+                setStatus('loading');
+              }}
+            >
+              {t('처음으로', 'First page')}
+            </button>
+          )}
+          {next && (
+            <button
+              className="mg-text"
+              onClick={() => {
+                setAfter(next);
+                setStatus('loading');
+              }}
+            >
+              {t('다음 모임', 'More groups')}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GroupPasswords({
+  group,
+  t,
+  send,
+  busy,
+  owner,
+}: Omit<BoardProps, 'en'> & { owner: boolean }) {
+  const [current, setCurrent] = useState('');
+  const [profile, setProfile] = useState('');
+  const [password, setPassword] = useState('');
+  return (
+    <details className="mg-passwords">
+      <summary>
+        {group.profileProtected
+          ? t('비밀번호 설정', 'Password settings')
+          : t('내 별명 비밀번호 설정', 'Set my nickname password')}
+      </summary>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (
+            await send({
+              action: 'profile-password',
+              currentPassword: current,
+              profilePassword: profile,
+            })
+          ) {
+            setCurrent('');
+            setProfile('');
+          }
+        }}
+      >
+        {group.profileProtected && (
+          <PasswordField
+            label={t('현재 별명 비밀번호', 'Current nickname password')}
+            value={current}
+            onChange={setCurrent}
+            required
+          />
+        )}
+        <PasswordField
+          label={t('새 별명 비밀번호', 'New nickname password')}
+          value={profile}
+          onChange={setProfile}
+          required
+          newPassword
+        />
+        <button className="mg-btn" disabled={busy || !profile.trim()}>
+          {t('별명 비밀번호 저장', 'Save nickname password')}
+        </button>
+      </form>
+      {owner && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              await send({ action: 'group-password', groupPassword: password })
+            )
+              setPassword('');
+          }}
+        >
+          <PasswordField
+            label={t('모임 비밀번호', 'Group password')}
+            value={password}
+            onChange={setPassword}
+            required
+            newPassword
+          />
+          <div className="mg-row">
+            <button className="mg-btn" disabled={busy || !password.trim()}>
+              {t('모임 비밀번호 저장', 'Save group password')}
+            </button>
+            {group.locked && (
+              <button
+                type="button"
+                className="mg-btn"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      t(
+                        '모임 일정을 누구나 볼 수 있게 열까요?',
+                        'Make group schedules visible to everyone?',
+                      ),
+                    )
+                  )
+                    void send({ action: 'group-password', groupPassword: '' });
+                }}
+              >
+                {t('모임 잠금 해제', 'Remove group lock')}
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </details>
+  );
+}
+
+function TravelDateFields({
+  allowedDays,
+  blockedDays,
+  setAllowedDays,
+  setBlockedDays,
+  t,
+}: {
+  allowedDays: string[];
+  blockedDays: string[];
+  setAllowedDays: (days: string[]) => void;
+  setBlockedDays: (days: string[]) => void;
+  t: TextFn;
+}) {
+  const [month, setMonth] = useState(koreaToday().slice(0, 7));
+  const [mode, setMode] = useState<'allowed' | 'blocked'>('blocked');
+  const first = koreaToday().slice(0, 7);
+  const dates = monthDates(month);
+  return (
+    <details className="mg-trip-dates">
+      <summary>
+        {t('여행 가능·불가 날짜', 'Trip date restrictions')}{' '}
+        {allowedDays.length + blockedDays.length > 0 &&
+          '(' + (allowedDays.length + blockedDays.length) + ')'}
+      </summary>
+      <p className="mg-hint">
+        {t(
+          '가능 날짜를 찍으면 여행의 모든 날이 그 안에 들어가야 해요. 불가 날짜는 여행 기간에서 제외돼요.',
+          'If you mark available dates, the whole trip must fit inside them. Blocked dates are always excluded.',
+        )}
+      </p>
+      <div className="mg-row">
+        <button
+          type="button"
+          className="mg-btn"
+          aria-pressed={mode === 'allowed'}
+          onClick={() => setMode('allowed')}
+        >
+          {t('가능 날짜', 'Available')} {allowedDays.length}
+        </button>
+        <button
+          type="button"
+          className="mg-btn"
+          aria-pressed={mode === 'blocked'}
+          onClick={() => setMode('blocked')}
+        >
+          {t('불가 날짜', 'Blocked')} {blockedDays.length}
+        </button>
+      </div>
+      <div className="mg-row">
+        <button
+          type="button"
+          className="mg-icon"
+          aria-label={t('이전 달', 'Previous month')}
+          disabled={month <= first}
+          onClick={() => setMonth(monthPlus(month, -1))}
+        >
+          <ChevronLeft />
+        </button>
+        <strong>{month}</strong>
+        <button
+          type="button"
+          className="mg-icon"
+          aria-label={t('다음 달', 'Next month')}
+          disabled={month >= monthPlus(first, 23)}
+          onClick={() => setMonth(monthPlus(month, 1))}
+        >
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="mg-dates compact">
+        {dates.map((day, index) => {
+          const allowed = allowedDays.includes(day),
+            blocked = blockedDays.includes(day);
+          return (
+            <button
+              key={day}
+              type="button"
+              aria-label={day}
+              aria-pressed={allowed || blocked}
+              disabled={day < koreaToday()}
+              className={allowed ? 'free' : blocked ? 'blocked' : ''}
+              style={
+                !index
+                  ? { gridColumnStart: new Date(day).getUTCDay() + 1 }
+                  : undefined
+              }
+              onClick={() => {
+                if (mode === 'allowed') {
+                  setAllowedDays(
+                    allowed
+                      ? allowedDays.filter((d) => d !== day)
+                      : [...allowedDays, day].sort(),
+                  );
+                  if (blocked)
+                    setBlockedDays(blockedDays.filter((d) => d !== day));
+                } else {
+                  setBlockedDays(
+                    blocked
+                      ? blockedDays.filter((d) => d !== day)
+                      : [...blockedDays, day].sort(),
+                  );
+                  if (allowed)
+                    setAllowedDays(allowedDays.filter((d) => d !== day));
+                }
+              }}
+            >
+              {Number(day.slice(-2))}
+              {allowed ? <Check /> : blocked ? <X /> : null}
+            </button>
+          );
+        })}
+      </div>
+      {(allowedDays.length > 0 || blockedDays.length > 0) && (
+        <button
+          type="button"
+          className="mg-text"
+          onClick={() => {
+            setAllowedDays([]);
+            setBlockedDays([]);
+          }}
+        >
+          {t('날짜 제한 지우기', 'Clear date restrictions')}
+        </button>
+      )}
+    </details>
   );
 }

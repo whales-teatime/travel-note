@@ -640,3 +640,83 @@
     margin-top: 4px;
   }
 }
+
+.mg-profile {
+  margin-bottom: 20px;
+  max-width: 520px;
+}
+.mg-directory > .mg-row:last-child {
+  margin-top: 12px;
+}
+.mg-passwords {
+  min-width: min(100%, 340px);
+}
+.mg-trip-dates .mg-hint {
+  margin-block: 10px;
+}
+.mg-trip-dates .mg-row {
+  margin-block: 7px;
+}
+.mg-trip-dates .mg-btn {
+  padding-inline: 8px;
+}
+.mg-dates.compact button {
+  min-height: 34px;
+  font-size: 13px;
+}
+.mg-dates button.past {
+  opacity: 0.5;
+}
+.mg-dates button.drop-target {
+  outline: 2px dashed var(--green);
+  outline-offset: -3px;
+}
+.mg-dates button span {
+  min-width: 0;
+  max-width: 100%;
+}
+.mg-dates button .mg-day-names {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  padding-inline: 2px;
+}
+.mg-dates button {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mg-day-detail {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.mg-day-detail label {
+  margin-top: 8px;
+}
+.mg-day-detail .mg-text {
+  justify-self: start;
+}
+.match-page .mg-date-error {
+  color: #9e342c;
+  background: #fff1e6;
+  padding: 9px 12px;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+.mg-idea[draggable='true'] .mg-select {
+  cursor: grab;
+}
+.match-header span {
+  text-align: center;
+}
+
+.mg-header-actions {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  padding-block: 5px;
+}
+.mg-header-actions .mg-text {
+  text-align: right;
+}

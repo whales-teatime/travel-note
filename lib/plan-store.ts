@@ -144,7 +144,7 @@ function rateLimiterFor(scope: string) {
   if (scope === 'place-search') return runtime.SEARCH_RATE_LIMITER;
   if (scope === 'feedback') return runtime.FEEDBACK_RATE_LIMITER;
   if (scope === 'plans-create') return runtime.PLAN_CREATE_RATE_LIMITER;
-  if (scope === 'admin-auth') return runtime.ADMIN_RATE_LIMITER;
+  if (scope === 'admin-auth' || scope === 'group-auth') return runtime.ADMIN_RATE_LIMITER;
   if (scope === 'plans-read' || scope === 'plan-read') return runtime.PLAN_READ_RATE_LIMITER;
   return runtime.PLAN_WRITE_RATE_LIMITER;
 }

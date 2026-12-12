@@ -17,7 +17,19 @@ import {
   type Group,
 } from '@/lib/travel-groups';
 
-type State = Omit<Group, 'me' | 'revision'> & { keys: Record<string, string> };
+type Password = { hash: string; salt: string };
+type State = Pick<Group, 'id' | 'name' | 'owner' | 'members' | 'ideas'> & {
+  keys: Record<string, string | string[]>;
+  profiles?: Record<string, Password>;
+  password?: Password;
+};
+type Row = {
+  id: string;
+  public_id: string;
+  state_json: string;
+  revision: number;
+  locked: number;
+};
 const respond = (value: object, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (code: string, status = 400) => respond({ code }, status);
@@ -29,26 +41,101 @@ function label(value: unknown, max: number) {
     : '';
 }
 
-function view(state: State, revision: number, me?: string) {
-  const { id, name, owner, members, ideas } = state;
-  return { id, name, owner, members, ideas, revision, me } satisfies Group;
+function passwordValue(value: unknown) {
+  return typeof value === 'string' && value.length <= 100 ? value.trim() : '';
 }
 
-// The invite lives in a URL fragment and is sent only in the request body.
-// No global directory of names, schedules or group links is published.
+function travelDates(value: unknown) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 120) return null;
+  if (
+    !value.every(
+      (day) =>
+        typeof day === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+        /^\d{4}-(0[1-9]|1[0-2])-/.test(day) &&
+        monthDates(day.slice(0, 7)).includes(day),
+    )
+  )
+    return null;
+  return [...new Set<string>(value)].sort();
+}
+
+async function makePassword(value: string): Promise<Password> {
+  const salt = randomHex(16);
+  return { salt, hash: await passwordHash(value, salt) };
+}
+
+async function matchesPassword(value: unknown, saved?: Password) {
+  const password = passwordValue(value);
+  return !!(
+    password &&
+    saved &&
+    (await passwordHash(password, saved.salt)) === saved.hash
+  );
+}
+
+function view(
+  state: State,
+  row: Pick<Row, 'public_id' | 'locked' | 'revision'>,
+  me?: string,
+): Group {
+  return {
+    id: row.public_id,
+    name: state.name,
+    owner: state.owner,
+    members: state.members,
+    ideas: state.ideas,
+    revision: row.revision,
+    locked: !!row.locked,
+    me,
+    ...(me
+      ? { invite: state.id, profileProtected: !!state.profiles?.[me] }
+      : {}),
+  };
+}
+
+export async function GET(request: Request) {
+  const quota = await checkRateLimit(request, 'plans-read', 120);
+  if (!quota.allowed) return rateLimitResponse(quota.retryAfter);
+  const db = getDb();
+  if (!db) return fail('offline', 503);
+  const params = new URL(request.url).searchParams;
+  const search = (params.get('q') || '').trim().slice(0, 48);
+  const after = params.get('after') || '';
+  if (after && !invitePattern.test(after)) return fail('invalid');
+  const { results } = await db
+    .prepare(
+      'SELECT public_id AS id,name,locked FROM travel_groups WHERE public_id > ? AND instr(lower(name),lower(?)) > 0 ORDER BY public_id LIMIT 31',
+    )
+    .bind(after, search)
+    .all<{ id: string; name: string; locked: number }>();
+  const items = results
+    .slice(0, 30)
+    .map((row) => ({ ...row, locked: !!row.locked }));
+  return respond({
+    items,
+    next: results.length > 30 ? items.at(-1)?.id : undefined,
+  });
+}
+
 export async function POST(request: Request) {
   const parsed = await readJsonObject(request);
   if (!parsed.body) return fail('invalid', parsed.status);
   const { body } = parsed;
   const { action, id, token } = body;
-  const quota = await checkRateLimit(
-    request,
-    action === 'read'
+  const authAttempt = action === 'login' || action === 'unlock';
+  const scope = authAttempt
+    ? 'group-auth'
+    : action === 'read'
       ? 'plans-read'
       : action === 'create'
         ? 'plans-create'
-        : 'group-write',
-    action === 'read' ? 120 : action === 'create' ? 20 : 30,
+        : 'group-write';
+  const quota = await checkRateLimit(
+    request,
+    scope,
+    authAttempt ? 5 : action === 'read' ? 120 : action === 'create' ? 20 : 30,
   );
   if (!quota.allowed) return rateLimitResponse(quota.retryAfter);
   const db = getDb();
@@ -57,66 +144,162 @@ export async function POST(request: Request) {
     return fail('invalid');
   const key = await sha256(token);
   const name = label(body.name, 24);
+  const profilePassword = passwordValue(body.profilePassword);
+  const groupPassword = passwordValue(body.groupPassword);
   if (action === 'create') {
     const groupName = label(body.groupName, 48);
-    if (!groupName || !name) return fail('invalid');
+    if (
+      !groupName ||
+      !name ||
+      !profilePassword ||
+      (body.groupPassword && !groupPassword)
+    )
+      return fail('invalid');
     const owner = randomHex(10);
+    const publicId = randomHex();
     const state: State = {
       id: randomHex(),
       name: groupName,
       owner,
       keys: { [owner]: key },
+      profiles: { [owner]: await makePassword(profilePassword) },
       members: [{ id: owner, name, months: {} }],
       ideas: [],
     };
+    if (groupPassword) state.password = await makePassword(groupPassword);
+    const locked = state.password ? 1 : 0;
     await db
-      .prepare('INSERT INTO travel_groups (id,state_json) VALUES (?,?)')
-      .bind(state.id, JSON.stringify(state))
+      .prepare(
+        'INSERT INTO travel_groups (id,state_json,public_id,name,locked) VALUES (?,?,?,?,?)',
+      )
+      .bind(state.id, JSON.stringify(state), publicId, groupName, locked)
       .run();
-    return respond({ group: view(state, 1, owner) }, 201);
+    return respond(
+      {
+        group: view(state, { public_id: publicId, locked, revision: 1 }, owner),
+      },
+      201,
+    );
   }
   if (typeof id !== 'string' || !invitePattern.test(id))
     return fail('missing', 404);
   const row = await db
-    .prepare('SELECT state_json,revision FROM travel_groups WHERE id=?')
-    .bind(id)
-    .first<{ state_json: string; revision: number }>();
+    .prepare(
+      'SELECT id,public_id,state_json,revision,locked FROM travel_groups WHERE public_id=? OR id=?',
+    )
+    .bind(id, id)
+    .first<Row>();
   if (!row) return fail('missing', 404);
   const state = JSON.parse(row.state_json) as State;
-  const me = state.members.find((m) => state.keys[m.id] === key);
+  const me = state.members.find((member) => {
+    const saved = state.keys[member.id];
+    return Array.isArray(saved) ? saved.includes(key) : saved === key;
+  });
   const owner = me?.id === state.owner;
+  const invited = id === row.id || body.invite === row.id;
+
   const today = koreaToday();
   // Keep only the rolling calendar, including previously saved days this month.
   for (const member of state.members)
     for (const month of Object.keys(member.months)) {
-      if (month < today.slice(0, 7)) delete member.months[month];
+      if (month < today.slice(0, 7)) {
+        for (const day of member.months[month]) delete member.reasons?.[day];
+        delete member.months[month];
+      }
     }
-  if (action === 'read') {
-    const group = view(state, row.revision, me?.id);
-    return respond({
-      group: me ? group : { ...group, owner: '', members: [], ideas: [] },
-    });
+  const conflict = () => fail('changed', 409);
+  // Only explicit unlock attempts run PBKDF2. A successful unlock issues a
+  // proof kept in browser memory for subsequent reads, joins and logins.
+  let accessProof: string | undefined;
+  const proof = state.password
+    ? await sha256('group-view:' + row.id + ':' + state.password.hash)
+    : undefined;
+  if (action === 'unlock') {
+    if (!(await matchesPassword(groupPassword, state.password)))
+      return fail('group-password', 401);
+    accessProof = proof;
   }
-  const conflict = () => respond({ code: 'changed' }, 409);
-  if (action !== 'join' && !me) return fail('denied', 403);
-  if (!owner && ['confirm', 'kick', 'delete'].includes(String(action)))
+  const readable =
+    me ||
+    !row.locked ||
+    invited ||
+    accessProof ||
+    (proof && body.accessProof === proof);
+  if (action === 'read' || action === 'unlock') {
+    return readable
+      ? respond({ group: view(state, row, me?.id), accessProof })
+      : respond({
+          locked: {
+            id: row.public_id,
+            name: state.name,
+            legacy: !state.password,
+          },
+        });
+  }
+  if (['join', 'login'].includes(String(action))) {
+    if (!readable) return fail('group-password', 401);
+  } else if (!me) return fail('denied', 403);
+  if (
+    !owner &&
+    ['confirm', 'kick', 'delete', 'group-password'].includes(String(action))
+  )
     return fail('denied', 403);
   if (
-    ['confirm', 'edit', 'remove', 'kick'].includes(String(action)) &&
+    [
+      'confirm',
+      'edit',
+      'remove',
+      'kick',
+      'group-password',
+      'profile-password',
+    ].includes(String(action)) &&
     row.revision !== body.revision
   )
     return conflict();
   let viewer = me?.id;
   let newPlan: ReturnType<typeof db.prepare> | undefined;
   let editToken: string | undefined;
-  if (action === 'join') {
-    if (me) return respond({ group: view(state, row.revision, me.id) });
-    if (!name) return fail('invalid');
+  let memberToken: string | undefined;
+  if (action === 'login') {
+    const member = state.members.find((entry) => entry.id === body.member);
+    if (!member || !state.profiles?.[member.id])
+      return fail('legacy-profile', 401);
+    if (!(await matchesPassword(profilePassword, state.profiles[member.id])))
+      return fail('profile-password', 401);
+    viewer = member.id;
+    memberToken = randomHex();
+    const newKey = await sha256(memberToken);
+    const previous = state.keys[member.id];
+    state.keys[member.id] = [
+      ...(Array.isArray(previous) ? previous : [previous]).slice(-11),
+      newKey,
+    ];
+  } else if (action === 'profile-password' && me) {
+    if (!profilePassword) return fail('invalid');
+    const previous = state.profiles?.[me.id];
+    if (previous && !(await matchesPassword(body.currentPassword, previous)))
+      return fail('profile-password', 401);
+    (state.profiles ??= {})[me.id] = await makePassword(profilePassword);
+    // Keep only the current browser session after a password change.
+    state.keys[me.id] = key;
+  } else if (action === 'group-password') {
+    if (
+      typeof body.groupPassword !== 'string' ||
+      (body.groupPassword && !groupPassword)
+    )
+      return fail('invalid');
+    if (groupPassword) state.password = await makePassword(groupPassword);
+    else delete state.password;
+    row.locked = state.password ? 1 : 0;
+  } else if (action === 'join') {
+    if (me) return respond({ group: view(state, row, me.id) });
+    if (!name || !profilePassword) return fail('invalid');
     if (state.members.some((m) => m.name.toLowerCase() === name.toLowerCase()))
       return fail('duplicate', 409);
     if (state.members.length >= 99) return fail('full');
     viewer = randomHex(10);
     state.keys[viewer] = key;
+    (state.profiles ??= {})[viewer] = await makePassword(profilePassword);
     state.members.push({ id: viewer, name, months: {} });
   } else if (action === 'month' && me) {
     const { month, days } = body;
@@ -129,27 +312,66 @@ export async function POST(request: Request) {
       JSON.stringify(body.previous ?? null)
     )
       return conflict();
+    const savedReasons = (me.reasons ??= {});
+    const notes = body.reasons;
+    if (
+      notes !== undefined &&
+      (!notes || typeof notes !== 'object' || Array.isArray(notes))
+    )
+      return fail('invalid');
+    const submitted = Object.entries(notes || {});
+    if (
+      submitted.length > 31 ||
+      submitted.some(
+        ([day, value]) =>
+          !days.includes(day) ||
+          typeof value !== 'string' ||
+          value.length > 120,
+      )
+    )
+      return fail('invalid');
+    const previousReasons = Object.fromEntries(
+      (me.months[month] ?? [])
+        .filter((day) => savedReasons[day])
+        .map((day) => [day, savedReasons[day]]),
+    );
+    if (
+      JSON.stringify(previousReasons) !==
+      JSON.stringify(body.previousReasons ?? {})
+    )
+      return conflict();
+    for (const day of me.months[month] ?? []) delete savedReasons[day];
+    for (const [day, value] of submitted) {
+      const reason = String(value).trim();
+      if (reason) savedReasons[day] = reason;
+    }
     me.months[month] = [...new Set<string>(days)].sort();
   } else if (action === 'leave' && me && !owner) {
     state.members = state.members.filter((m) => m !== me);
     delete state.keys[me.id];
+    delete state.profiles?.[me.id];
     viewer = undefined;
   } else if (action === 'kick' && owner) {
     const target = state.members.find((m) => m.id === body.member);
     if (!target || target === me) return fail('invalid');
     state.members = state.members.filter((m) => m !== target);
     delete state.keys[target.id];
+    delete state.profiles?.[target.id];
   } else if (action === 'delete' && owner) {
     if (body.revision !== row.revision) return conflict();
     const deleted = await db
       .prepare('DELETE FROM travel_groups WHERE id=? AND revision=?')
-      .bind(id, row.revision)
+      .bind(row.id, row.revision)
       .run();
     return deleted.meta.changes ? respond({ deleted: true }) : conflict();
   } else if ((action === 'idea' || action === 'edit') && me) {
+    const allowedDays = travelDates(body.allowedDays);
+    const blockedDays = travelDates(body.blockedDays);
     const title = label(body.title, 60),
       nights = body.nights;
     if (
+      !allowedDays ||
+      !blockedDays ||
       !title ||
       typeof nights !== 'number' ||
       !Number.isInteger(nights) ||
@@ -163,9 +385,18 @@ export async function POST(request: Request) {
         return fail('denied', 403);
       idea.title = title;
       idea.nights = nights;
+      idea.allowedDays = allowedDays;
+      idea.blockedDays = blockedDays;
     } else {
       if (state.ideas.length >= 100) return fail('full');
-      state.ideas.unshift({ id: randomHex(10), title, nights, author: me.id });
+      state.ideas.unshift({
+        id: randomHex(10),
+        title,
+        nights,
+        allowedDays,
+        blockedDays,
+        author: me.id,
+      });
     }
   } else {
     if (action !== 'remove' && action !== 'confirm') return fail('invalid');
@@ -180,7 +411,7 @@ export async function POST(request: Request) {
         !destination ||
         typeof start !== 'string' ||
         (mode !== 'naver' && mode !== 'osm') ||
-        !canStart(state.members, start, idea.nights, today)
+        !canStart(state.members, start, idea.nights, today, idea)
       )
         return fail('dates');
       if (body.password !== undefined && typeof body.password !== 'string')
@@ -214,23 +445,27 @@ export async function POST(request: Request) {
           salt ? 'pbkdf2' : 'sha256',
           now,
           now,
-          id,
+          row.id,
           row.revision,
         );
     } else return fail('denied', 403);
   }
   const json = JSON.stringify(state);
-  if (new TextEncoder().encode(json).length > 600000) return fail('full');
+  if (new TextEncoder().encode(json).length > 1500000) return fail('full');
   const update = db
     .prepare(
-      'UPDATE travel_groups SET state_json=?,revision=revision+1 WHERE id=? AND revision=?',
+      'UPDATE travel_groups SET state_json=?,locked=?,revision=revision+1 WHERE id=? AND revision=?',
     )
-    .bind(json, id, row.revision);
+    .bind(json, row.locked, row.id, row.revision);
   const result = newPlan
     ? (await db.batch([newPlan, update]))[1]
     : await update.run();
   if (!result.meta.changes) return conflict();
   return viewer
-    ? respond({ group: view(state, row.revision + 1, viewer), editToken })
+    ? respond({
+        group: view(state, { ...row, revision: row.revision + 1 }, viewer),
+        editToken,
+        memberToken,
+      })
     : respond({ left: true });
 }

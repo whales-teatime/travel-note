@@ -30,5 +30,5 @@ export const accessLogSchema = {
 
 export const travelGroupSchema = {
   table: 'travel_groups',
-  columns: ['id', 'state_json', 'revision'],
+  columns: ['id', 'state_json', 'revision', 'public_id', 'name', 'locked'],
 } as const;

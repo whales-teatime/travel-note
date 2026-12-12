@@ -386,8 +386,10 @@
 @media(max-width:620px){.guide-v2-section{margin-right:-2px;margin-left:-2px;padding:18px 12px;border-radius:20px}.guide-v2-heading{align-items:flex-start;flex-direction:column;gap:10px}.guide-v2-heading h2{font-size:23px}.guide-feature-grid{grid-template-columns:1fr}.guide-feature-grid article{min-height:0}}
 
 /* Group scheduling is available before a destination has been chosen. */
-.match-link{display:inline-flex;gap:9px;align-items:center;padding:12px 21px;margin-top:18px;background:#123f35;color:#fff;box-shadow:0 6px 18px #173b3030;border:1px solid #ffffff80;border-radius:28px;font-weight:700;text-decoration:none;transition:transform .18s,background .18s}
-.match-link svg{width:18px;height:18px}
+.match-link{display:inline-flex;gap:10px;align-items:center;justify-content:center;padding:5px 16px 5px 5px;min-height:46px;margin-top:16px;background:#123f35;color:#fff;box-shadow:0 6px 18px #173b3030;border:1px solid #ffffff80;border-radius:18px;font-size:15px;font-weight:700;text-decoration:none;transition:transform .18s,background .18s}
+.match-link svg{width:15px;height:15px}
+.match-mascot{display:block;position:relative;width:52px;height:35px;overflow:hidden;border-radius:12px;background:#fff;flex:none}
+.match-mascot img{display:block;width:100%;height:auto;max-width:none;position:absolute;top:0}
 .match-link:hover,.match-link:focus-visible{transform:translateY(-2px);background:#17634d}
 .match-link+.draft-pill{margin-top:15px}
 .home-landing:has(.match-link){height:100dvh;min-height:0;overflow-y:auto}
