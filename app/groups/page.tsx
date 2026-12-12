@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useMemo, useEffectEvent, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -39,6 +39,7 @@ import {
   type GroupEntry,
   type Idea,
 } from '@/lib/travel-groups';
+import { koreanHolidays } from '@/lib/korean-holidays';
 import './groups.css';
 
 type Entry = { id: string; name: string };
@@ -664,10 +665,20 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
     before: Record<string, AvailabilityChange>;
   }>();
   const draft = Object.keys(changes).length > 0;
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState<string | null>('');
   const [start, setStart] = useState('');
   const [picking, setPicking] = useState('');
-  const [editingBusyDays, setEditingBusyDays] = useState(false);
+  const [mode, setMode] = useState<'view' | 'mark' | 'clear'>('view');
+  const year = Number(month.slice(0, 4));
+  const holidays = useMemo(() => koreanHolidays(year, en), [year, en]);
+  function toggleMode(next: 'mark' | 'clear') {
+    setMode(mode === next ? 'view' : next);
+    setPicking('');
+    setStart('');
+    setRange(undefined);
+    setInspected('');
+    setDropError('');
+  }
   const [dragging, setDragging] = useState('');
   const [dragOver, setDragOver] = useState('');
   const [dropError, setDropError] = useState('');
@@ -681,8 +692,10 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const owner = group.owner === me?.id;
   const dates = monthDates(month);
   const idea =
-    group.ideas.find((i) => i.id === selected && !i.start && !i.planId) ??
-    group.ideas.find((i) => !i.start && !i.planId);
+    selected === null
+      ? undefined
+      : (group.ideas.find((i) => i.id === selected && !i.start && !i.planId) ??
+        group.ideas.find((i) => !i.start && !i.planId));
   const answered = group.members.filter((m) => m.months[month]).length;
   const choices = idea
     ? dates.filter((day) =>
@@ -751,11 +764,10 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
     setRange({ day, length, reason, before });
   }
 
-  function clearDayRange() {
-    if (!range) return;
-    const next = { ...range.before };
-    for (let offset = 0; offset < range.length; offset++)
-      editDay(next, datePlus(range.day, offset), false, '');
+  function clearDayRange({ day, length, before }: NonNullable<typeof range>) {
+    const next = { ...before };
+    for (let offset = 0; offset < length; offset++)
+      editDay(next, datePlus(day, offset), false, '');
     if (Object.keys(next).length > MAX_BUSY_DAYS) {
       setDropError(
         t(
@@ -765,6 +777,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
       );
       return;
     }
+    setDropError('');
     setChanges(next);
     setRange(undefined);
   }
@@ -772,7 +785,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   function tryDate(id: string, startDay: string) {
     setDropError('');
     setPicking('');
-    setEditingBusyDays(false);
+    setMode('view');
     setStart('');
     const trip = group.ideas.find(
       (item) => item.id === id && !item.start && !item.planId,
@@ -836,6 +849,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
       await send({ action: 'availability', changes: Object.values(changes) })
     ) {
       setChanges({});
+      if (mode === 'clear') setMode('view');
       setRange(undefined);
     }
   }
@@ -868,25 +882,50 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
           </button>
         </p>
       )}
-      {me && (
-        <div className="mg-calendar-tools">
-          <button
-            className="mg-btn"
-            disabled={busy}
-            aria-pressed={editingBusyDays}
-            onClick={() => {
-              setEditingBusyDays(!editingBusyDays);
-              setPicking('');
-              setRange(undefined);
-              setDropError('');
-            }}
-          >
-            {editingBusyDays
-              ? t('날짜 고르기 종료', 'Exit availability mode')
-              : t('안 되는 날짜 고르기', 'Mark busy dates')}
-          </button>
-        </div>
-      )}
+      <div className="mg-calendar-tools">
+        <button
+          className="mg-btn"
+          disabled={busy}
+          onClick={() => {
+            setMonth(first);
+            setInspected(today);
+            setRange(undefined);
+            setDropError('');
+            setStart('');
+            requestAnimationFrame(() =>
+              calendarAnchor.current
+                ?.querySelector<HTMLButtonElement>('[aria-current="date"]')
+                ?.focus(),
+            );
+          }}
+        >
+          {t('오늘', 'Today')}
+        </button>
+        {me && (
+          <>
+            <button
+              className="mg-btn"
+              disabled={busy}
+              aria-pressed={mode === 'mark'}
+              onClick={() => toggleMode('mark')}
+            >
+              {mode === 'mark'
+                ? t('날짜 고르기 종료', 'Exit marking')
+                : t('안 되는 날짜 고르기', 'Mark busy dates')}
+            </button>
+            <button
+              className="mg-btn"
+              disabled={busy}
+              aria-pressed={mode === 'clear'}
+              onClick={() => toggleMode('clear')}
+            >
+              {mode === 'clear'
+                ? t('취소 모드 종료', 'Exit clearing')
+                : t('불가 표시 취소 모드', 'Clear busy dates')}
+            </button>
+          </>
+        )}
+      </div>
       <div className="mg-dates">
         {(en
           ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -895,6 +934,8 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
           <b key={d}>{d}</b>
         ))}
         {dates.map((day, index) => {
+          const holiday = holidays.get(day);
+          const weekday = new Date(day).getUTCDay();
           const people = blocked(day),
             picked = mine(day);
           const unavailable = people
@@ -940,15 +981,18 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                   setDragOver('');
                 }
               }}
+              aria-current={day === today ? 'date' : undefined}
               aria-pressed={picked}
               aria-label={
                 format(day) +
+                (holiday ? ' · ' + holiday : '') +
                 (confirmed ? ' · ' + confirmed.title : '') +
                 (tripStatus ? ' · ' + tripLabel : '') +
                 (unavailable ? ' · ' + unavailable : '')
               }
               title={[
                 format(day),
+                holiday,
                 confirmed?.title,
                 tripStatus && tripLabel,
                 unavailable,
@@ -982,13 +1026,36 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                   tryDate(picking, day);
                   return;
                 }
-                if (!me || day < today || (!editingBusyDays && !picked)) return;
+                if (!me || day < today) return;
+                if (mode === 'clear') {
+                  if (picked)
+                    clearDayRange({
+                      day,
+                      length: 1,
+                      before: changes,
+                      reason: '',
+                    });
+                  return;
+                }
+                if (mode === 'view' && !picked) return;
                 setDropError('');
                 if (range?.day !== day)
                   changeRange(day, 1, myReason(day), changes);
               }}
             >
-              <span className="mg-day-number">{Number(day.slice(-2))}</span>
+              <span
+                className={
+                  'mg-day-number ' +
+                  (holiday || weekday === 0
+                    ? 'mg-red'
+                    : weekday === 6
+                      ? 'mg-blue'
+                      : '')
+                }
+              >
+                {Number(day.slice(-2))}
+              </span>
+              {holiday && <span className="mg-holiday">{holiday}</span>}
               {confirmed && (
                 <span className="mg-approved-name">{confirmed.title}</span>
               )}
@@ -1026,7 +1093,10 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
       )}
       {inspected && (
         <div className="mg-day-detail">
-          <strong>{format(inspected)}</strong>
+          <strong>
+            {format(inspected)}
+            {holidays.has(inspected) && ' · ' + holidays.get(inspected)}
+          </strong>
           {confirmedTripOn(group.ideas, inspected) && (
             <small>
               {t('확정된 여행', 'Confirmed trip')} ·{' '}
@@ -1139,7 +1209,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                 type="button"
                 className="mg-btn mg-clear-busy"
                 disabled={busy}
-                onClick={clearDayRange}
+                onClick={() => clearDayRange(range)}
               >
                 {range.length > 1
                   ? t('기간 불가 표시 취소', 'Clear busy period')
@@ -1475,7 +1545,8 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                         className="mg-select"
                         aria-pressed={idea === i}
                         onClick={() => {
-                          setSelected(i.id);
+                          setSelected(idea === i ? null : i.id);
+                          setPicking('');
                           setStart('');
                           setDropError('');
                         }}
@@ -1540,7 +1611,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                   setDropError('');
                   setStart('');
                   setPicking(idea.id);
-                  setEditingBusyDays(false);
+                  setMode('view');
                   setRange(undefined);
                   calendarAnchor.current?.scrollIntoView({ block: 'start' });
                 }}

@@ -953,3 +953,43 @@
   display: inline-flex;
   margin-top: 9px;
 }
+
+.mg-calendar-tools {
+  gap: 6px;
+}
+.mg-calendar-tools button:first-child {
+  margin-right: auto;
+}
+.mg-dates button.today {
+  outline: 2px solid #287a5b;
+  outline-offset: -2px;
+  text-decoration: none;
+}
+.mg-dates button .mg-red,
+.mg-dates button .mg-holiday {
+  color: #a3353d;
+}
+.mg-dates button .mg-blue {
+  color: #25589c;
+}
+.mg-dates button .mg-holiday {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 540px), (min-width: 821px) and (max-width: 980px) {
+  .mg-calendar-tools .mg-btn {
+    font-size: 12px;
+    padding: 5px 6px;
+  }
+  .mg-calendar-tools button:first-child {
+    flex: none;
+  }
+  .mg-calendar-tools button:not(:first-child) {
+    flex: 1;
+  }
+  .mg-dates button .mg-holiday {
+    font-size: 10px;
+  }
+}
