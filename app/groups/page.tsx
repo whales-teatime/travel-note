@@ -23,11 +23,15 @@ import { useLanguage, tr } from '@/lib/i18n';
 import { readJsonResponse } from '@/lib/client-json';
 import {
   canStart,
+  tripDateStatus,
+  MAX_BUSY_DAYS,
+  type AvailabilityChange,
   datePlus,
   invitePattern,
   koreaToday,
   monthDates,
   monthPlus,
+  validMonth,
   type Group,
   type GroupEntry,
   type Idea,
@@ -212,7 +216,7 @@ export default function GroupsPage() {
       ) {
         setNotice(t('비밀번호 설정을 저장했어요.', 'Password settings saved.'));
       }
-      if (data.action === 'month')
+      if (data.action === 'month' || data.action === 'availability')
         setNotice(t('내 일정을 저장했어요.', 'Your availability is saved.'));
       if (data.action === 'read' && group)
         setNotice(t('최신 응답을 불러왔어요.', 'Responses updated.'));
@@ -635,14 +639,22 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const today = koreaToday(),
     first = today.slice(0, 7);
   const [month, setMonth] = useState(first);
-  const [draft, setDraft] = useState<string[] | null>(null);
+  const [changes, setChanges] = useState<Record<string, AvailabilityChange>>(
+    {},
+  );
+  const [range, setRange] = useState<{
+    day: string;
+    length: number;
+    reason: string;
+    before: Record<string, AvailabilityChange>;
+  }>();
+  const draft = Object.keys(changes).length > 0;
   const [selected, setSelected] = useState('');
   const [start, setStart] = useState('');
   const [picking, setPicking] = useState('');
   const [dragging, setDragging] = useState('');
   const [dragOver, setDragOver] = useState('');
   const [dropError, setDropError] = useState('');
-  const [reasons, setReasons] = useState<Record<string, string>>({});
   const formAnchor = useRef<HTMLDivElement>(null);
   const calendarAnchor = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -654,27 +666,23 @@ function Board({ group, t, send, busy, en }: BoardProps) {
   const [showAll, setShowAll] = useState(false);
   const me = group.members.find((m) => m.id === group.me);
   const owner = group.owner === me?.id;
-  const saved = me?.months[month];
-  const mine = draft ?? saved ?? [];
   const dates = monthDates(month);
   const idea =
     group.ideas.find((i) => i.id === selected && !i.planId) ??
     group.ideas.find((i) => !i.planId);
   const answered = group.members.filter((m) => m.months[month]).length;
-  const pending = group.members.length - answered;
-  const choices =
-    idea && !pending
-      ? dates.filter((d) =>
-          canStart(group.members, d, idea.nights, today, idea),
-        )
-      : [];
-  const nextMissing =
-    idea &&
-    idea.nights > 0 &&
-    group.members.some((m) => !m.months[monthPlus(month, 1)]);
+  const choices = idea
+    ? dates.filter((day) =>
+        canStart(group.members, day, idea.nights, today, idea),
+      )
+    : [];
+  const mine = (day: string) =>
+    changes[day]?.busy ?? !!me?.months[day.slice(0, 7)]?.includes(day);
+  const myReason = (day: string) =>
+    changes[day]?.reason ?? me?.reasons?.[day] ?? '';
   const blocked = (day: string) =>
-    group.members.filter((m) =>
-      (m === me ? mine : m.months[month])?.includes(day),
+    group.members.filter((member) =>
+      member === me ? mine(day) : member.months[day.slice(0, 7)]?.includes(day),
     );
   const format = (date: string) =>
     new Date(date).toLocaleDateString(en ? 'en-US' : 'ko-KR', {
@@ -687,12 +695,66 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     en ? 'en-US' : 'ko-KR',
     { year: 'numeric', month: 'long', timeZone: 'UTC' },
   );
-  const savedReasons = Object.fromEntries(
-    (saved || [])
-      .filter((day) => me?.reasons?.[day])
-      .map((day) => [day, me?.reasons?.[day] || '']),
-  );
-  const myReasons = draft ? reasons : savedReasons;
+  function editDay(
+    target: Record<string, AvailabilityChange>,
+    day: string,
+    busyDay: boolean,
+    reason: string,
+  ) {
+    const previousBusy = !!me?.months[day.slice(0, 7)]?.includes(day);
+    const previousReason = me?.reasons?.[day] ?? '';
+    if (busyDay === previousBusy && reason === previousReason)
+      delete target[day];
+    else
+      target[day] = {
+        day,
+        busy: busyDay,
+        reason,
+        previousBusy,
+        previousReason,
+      };
+  }
+
+  function changeRange(
+    day: string,
+    length: number,
+    reason: string,
+    before: Record<string, AvailabilityChange>,
+  ) {
+    const next = { ...before };
+    for (let offset = 0; offset < length; offset++)
+      editDay(next, datePlus(day, offset), true, reason);
+    if (Object.keys(next).length > MAX_BUSY_DAYS) {
+      setDropError(
+        t(
+          '한 번에 최대 366일을 저장할 수 있어요. 먼저 변경 사항을 저장해 주세요.',
+          'Save up to 366 changed days at a time.',
+        ),
+      );
+      return;
+    }
+    setDropError('');
+    setChanges(next);
+    setRange({ day, length, reason, before });
+  }
+
+  function clearDayRange() {
+    if (!range) return;
+    const next = { ...range.before };
+    for (let offset = 0; offset < range.length; offset++)
+      editDay(next, datePlus(range.day, offset), false, '');
+    if (Object.keys(next).length > MAX_BUSY_DAYS) {
+      setDropError(
+        t(
+          '한 번에 최대 366일을 저장할 수 있어요. 먼저 변경 사항을 저장해 주세요.',
+          'Save up to 366 changed days at a time.',
+        ),
+      );
+      return;
+    }
+    setChanges(next);
+    setRange(undefined);
+  }
 
   function tryDate(id: string, startDay: string) {
     setDropError('');
@@ -720,8 +782,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           const reason =
             day < today
               ? t('지난 날짜예요.', 'This date has passed.')
-              : trip.blockedDays?.includes(day) ||
-                  (trip.allowedDays?.length && !trip.allowedDays.includes(day))
+              : tripDateStatus(day, trip) === 'blocked'
                 ? t(
                     '이 여행의 가능 날짜에 포함되지 않아요.',
                     'This date is outside the trip’s available days.',
@@ -730,8 +791,8 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                   ? t('이 날 일정이 겹쳐요. ', 'Unavailable: ') +
                     unavailable.join(', ')
                   : t(
-                      '아직 응답하지 않은 멤버가 있어요.',
-                      'Some members have not responded.',
+                      '달력에서 선택할 수 있는 범위를 벗어났어요.',
+                      'This date is outside the calendar range.',
                     );
           setDropError(format(day) + ' · ' + reason);
           break;
@@ -743,37 +804,20 @@ function Board({ group, t, send, busy, en }: BoardProps) {
     setStart(startDay);
   }
   function change(offset: number) {
-    if (
-      draft &&
-      !window.confirm(
-        t(
-          '저장하지 않은 날짜 선택을 지우고 이동할까요?',
-          'Discard unsaved dates and change months?',
-        ),
-      )
-    )
-      return;
     setMonth(monthPlus(month, offset));
     setDropError('');
-    setDraft(null);
+    setRange(undefined);
     setStart('');
     setInspected('');
     setShowAll(false);
   }
-  async function saveMonth() {
+  async function saveAvailability() {
     if (
-      await send({
-        action: 'month',
-        month,
-        days: mine,
-        previous: saved ?? null,
-        previousReasons: savedReasons,
-        reasons: Object.fromEntries(
-          Object.entries(myReasons).filter(([day]) => mine.includes(day)),
-        ),
-      })
-    )
-      setDraft(null);
+      await send({ action: 'availability', changes: Object.values(changes) })
+    ) {
+      setChanges({});
+      setRange(undefined);
+    }
   }
   const calendar = (
     <section className="mg-card mg-calendar" ref={calendarAnchor}>
@@ -819,14 +863,20 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         ))}
         {dates.map((day, index) => {
           const people = blocked(day),
-            picked = mine.includes(day);
+            picked = mine(day);
           const unavailable = people
             .map((m) => {
-              const reason = m === me ? myReasons[day] : m.reasons?.[day];
+              const reason = m === me ? myReason(day) : m.reasons?.[day];
               return reason ? m.name + ' (' + reason + ')' : m.name;
             })
             .join(', ');
-          const possible = !draft && !pending && !people.length && day >= today;
+          const possible = !people.length && day >= today;
+          const tripStatus =
+            idea && day >= today ? tripDateStatus(day, idea) : undefined;
+          const tripLabel =
+            tripStatus === 'blocked'
+              ? t('여행 불가', 'Trip blocked')
+              : t('여행 가능', 'Trip allowed');
           const highlight =
             start &&
             idea &&
@@ -856,9 +906,13 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               }}
               aria-pressed={picked}
               aria-label={
-                format(day) + (unavailable ? ' · ' + unavailable : '')
+                format(day) +
+                (tripStatus ? ' · ' + tripLabel : '') +
+                (unavailable ? ' · ' + unavailable : '')
               }
-              title={unavailable || format(day)}
+              title={[format(day), tripStatus && tripLabel, unavailable]
+                .filter(Boolean)
+                .join(' · ')}
               style={
                 !index
                   ? { gridColumnStart: new Date(day).getUTCDay() + 1 }
@@ -882,11 +936,21 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                 }
                 if (!me || day < today) return;
                 setDropError('');
-                if (!draft) setReasons(savedReasons);
-                if (!picked) setDraft([...mine, day].sort());
+                if (range?.day !== day)
+                  changeRange(day, 1, myReason(day), changes);
               }}
             >
-              {Number(day.slice(-2))}
+              <span className="mg-day-number">
+                {Number(day.slice(-2))}
+                {tripStatus && (
+                  <i
+                    className={'mg-trip-mark ' + tripStatus}
+                    aria-hidden="true"
+                  >
+                    {tripStatus === 'allowed' ? '✓' : '×'}
+                  </i>
+                )}
+              </span>
               <span>
                 {people.length ? (
                   <>
@@ -907,6 +971,23 @@ function Board({ group, t, send, busy, en }: BoardProps) {
         <span>{t('다른 멤버가 안 돼요', 'Others busy')}</span>
         <span>{t('모두 가능', 'All free')}</span>
       </div>
+      {idea && (
+        <div className="mg-trip-key">
+          <strong>{idea.title}</strong>
+          <span>
+            <i className="mg-trip-mark allowed" aria-hidden="true">
+              ✓
+            </i>
+            {t('여행 가능', 'Trip allowed')}
+          </span>
+          <span>
+            <i className="mg-trip-mark blocked" aria-hidden="true">
+              ×
+            </i>
+            {t('여행 불가', 'Trip blocked')}
+          </span>
+        </div>
+      )}
       {dropError && (
         <p className="mg-date-error" role="alert">
           {dropError}
@@ -917,7 +998,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           <strong>{format(inspected)}</strong>
           {blocked(inspected).map((m) => {
             const reason =
-              m === me ? myReasons[inspected] : m.reasons?.[inspected];
+              m === me ? myReason(inspected) : m.reasons?.[inspected];
             return (
               <small key={m.id}>
                 {m.name}
@@ -925,75 +1006,104 @@ function Board({ group, t, send, busy, en }: BoardProps) {
               </small>
             );
           })}
-          {me && mine.includes(inspected) && inspected >= today && (
-            <label>
-              {t('안 되는 사유 (선택)', 'Reason (optional)')}
-              <input
-                maxLength={120}
-                value={myReasons[inspected] || ''}
-                onChange={(e) => {
-                  setDraft(mine);
-                  setReasons({ ...myReasons, [inspected]: e.target.value });
-                }}
-              />
+          {me && range?.day === inspected && (
+            <div className="mg-busy-range">
+              <label>
+                {t('연속 불가 일수', 'Consecutive busy days')}
+                <select
+                  disabled={busy}
+                  value={range.length}
+                  onChange={(e) =>
+                    changeRange(
+                      range.day,
+                      Number(e.target.value),
+                      range.reason,
+                      range.before,
+                    )
+                  }
+                >
+                  {Array.from(
+                    { length: MAX_BUSY_DAYS },
+                    (_, index) => index + 1,
+                  )
+                    .filter((length) =>
+                      validMonth(
+                        datePlus(range.day, length - 1).slice(0, 7),
+                        today,
+                      ),
+                    )
+                    .map((length) => (
+                      <option key={length} value={length}>
+                        {length}
+                        {t('일', ' days')}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                {t('안 되는 사유 (선택)', 'Reason (optional)')}
+                <input
+                  disabled={busy}
+                  maxLength={120}
+                  value={range.reason}
+                  onChange={(e) =>
+                    changeRange(
+                      range.day,
+                      range.length,
+                      e.target.value,
+                      range.before,
+                    )
+                  }
+                />
+              </label>
+              {range.length > 1 && (
+                <small>
+                  {format(range.day)} –{' '}
+                  {format(datePlus(range.day, range.length - 1))}
+                </small>
+              )}
               <button
                 type="button"
                 className="mg-text"
-                onClick={() => {
-                  setDraft(mine.filter((day) => day !== inspected));
-                  setReasons(
-                    Object.fromEntries(
-                      Object.entries(myReasons).filter(
-                        ([day]) => day !== inspected,
-                      ),
-                    ),
-                  );
-                }}
+                disabled={busy}
+                onClick={clearDayRange}
               >
-                {t('불가 표시 취소', 'Clear busy day')}
+                {range.length > 1
+                  ? t('기간 불가 표시 취소', 'Clear busy period')
+                  : t('불가 표시 취소', 'Clear busy day')}
               </button>
-            </label>
+            </div>
           )}
         </div>
       )}
       {me && (
         <div className="mg-actions">
           <small>
-            {draft
-              ? t('저장 전', 'Unsaved')
-              : saved
-                ? t('이번 달 응답 완료', 'Month saved')
-                : t(
-                    '모두 가능해도 저장해 주세요.',
-                    'Save even if all days work.',
-                  )}
+            {t(
+              '표시하지 않은 날은 가능한 날로 계산해요.',
+              'Unmarked days count as available.',
+            )}
           </small>
           {draft && (
             <button
               className="mg-text"
+              disabled={busy}
               onClick={() => {
-                setDraft(null);
+                setChanges({});
+                setRange(undefined);
                 setInspected('');
               }}
-              disabled={busy}
             >
               {t('되돌리기', 'Undo')}
             </button>
           )}
           <button
             className="mg-btn solid"
-            disabled={busy || !me || (!draft && !!saved)}
-            onClick={saveMonth}
+            disabled={busy || !draft}
+            onClick={saveAvailability}
           >
             <Check />
-            {saved && !draft
-              ? t('저장됨', 'Saved')
-              : mine.length
-                ? t(
-                    '안 되는 날 ' + mine.length + '일 저장',
-                    'Save ' + mine.length + ' busy days',
-                  )
-                : t('이번 달 모두 가능', 'Free all month')}
+            {t('내 일정 저장', 'Save my availability')}
           </button>
         </div>
       )}
@@ -1024,7 +1134,7 @@ function Board({ group, t, send, busy, en }: BoardProps) {
             </strong>
             <span className={m.months[month] ? '' : 'pending'}>
               {!m.months[month]
-                ? t('미응답', 'Waiting')
+                ? t('가능으로 가정', 'Assumed free')
                 : !m.months[month].length
                   ? t('모두 가능', 'All free')
                   : t('불가 ', 'Busy ') +
@@ -1068,6 +1178,42 @@ function Board({ group, t, send, busy, en }: BoardProps) {
           {t('명', ' members')}
         </span>
       </div>
+      {(group.groupPasswordSet || group.profileProtected) && (
+        <div className="mg-credentials">
+          {group.groupPasswordSet && (
+            <div>
+              <strong>{t('모임 비밀번호', 'Group password')}</strong>
+              {group.groupPassword ? (
+                <code>{group.groupPassword}</code>
+              ) : (
+                <small>
+                  {t(
+                    '비밀번호로 한 번 입장하거나 모임장이 다시 저장하면 표시돼요.',
+                    'Enter with the password once, or ask the host to save it again.',
+                  )}
+                </small>
+              )}
+            </div>
+          )}
+          {group.profileProtected && (
+            <details>
+              <summary>
+                {t('내 별명 비밀번호 보기', 'Show my nickname password')}
+              </summary>
+              {group.profilePassword ? (
+                <code>{group.profilePassword}</code>
+              ) : (
+                <small>
+                  {t(
+                    '별명 비밀번호로 다시 로그인하거나 비밀번호 설정에서 저장하면 표시돼요.',
+                    'Sign in again with your nickname password, or save it in password settings.',
+                  )}
+                </small>
+              )}
+            </details>
+          )}
+        </div>
+      )}
       <div className="mg-board">
         {calendar}
         <aside>
@@ -1235,13 +1381,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                     'Save your dates to update suggestions.',
                   )}
                 </p>
-              ) : pending ? (
-                <p>
-                  {t(
-                    '아직 ' + pending + '명이 이번 달 일정을 안 남겼어요.',
-                    pending + ' more responses needed for this month.',
-                  )}
-                </p>
               ) : (
                 <>
                   {!choices.length && (
@@ -1279,14 +1418,6 @@ function Board({ group, t, send, busy, en }: BoardProps) {
                             'All ' + choices.length + ' departures',
                           )}
                     </button>
-                  )}
-                  {nextMissing && (
-                    <small>
-                      {t(
-                        '다음 달로 넘어가는 여행은 다음 달 응답까지 필요해요.',
-                        'Trips that cross months need responses for both.',
-                      )}
-                    </small>
                   )}
                   <div ref={formAnchor}>
                     {start &&

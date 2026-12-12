@@ -11,6 +11,7 @@ for(const name of readdirSync('drizzle').filter(n=>n.endsWith('.sql')).sort())db
 let beforeRun=null;
 globalThis.__reviewEnv = {
  ADMIN_MASTER_PASSWORD:'audit-only-master',
+ GROUP_PASSWORD_KEY:'a'.repeat(64),
  DB: {async batch(statements){
     db.exec('BEGIN');
     try{const out=[];for(const stmt of statements)out.push(await stmt.run());db.exec('COMMIT');return out}
@@ -137,11 +138,11 @@ async function pair(){
  const {group:joined}=await groupCall(guestKey,'join',{id:group.invite,name:'Guest',profilePassword:'test-guest'});
  return joined;
 }
-await test('calendar requires complete responses through leap day and return date',()=>{
+await test('calendar treats missing responses as available through leap day and across months',()=>{
  const responses=[{months:{'2028-02':[]}}, {months:{'2028-02':[]}}];
  assert.equal(monthDates('2028-02').length,29);
  assert.ok(canStart(responses,'2028-02-28',1,'2028-02-01'));
- assert.ok(!canStart(responses,'2028-02-29',1,'2028-02-01'));
+ assert.ok(canStart(responses,'2028-02-29',1,'2028-02-01'));
  responses.forEach(m=>m.months['2028-03']=[]);
  assert.ok(canStart(responses,'2028-02-29',1,'2028-02-01'));
  responses[1].months['2028-03'].push('2028-03-01');
@@ -176,11 +177,11 @@ await test('ideas stay private until host confirms one valid window, linked plan
  assert.equal(edited.group.ideas.length,2);assert.equal(count(),initial);
  const fields={id,idea,destination:'Tokyo',mode:'osm',password:'test-view',start:days[0]};
  const host=await groupCall(hostKey,'month',{id,month,days:[]});
- assert.equal((await groupCall(hostKey,'confirm',{...fields,revision:host.group.revision})).status,400);
+ assert.equal(host.group.members[1].months[month],undefined);
  const guest=await groupCall(guestKey,'month',{id,month,days:[days[2]]});
  const revision=guest.group.revision;
  assert.equal((await groupCall(hostKey,'confirm',{...fields,revision})).status,400);
- assert.equal((await groupCall(hostKey,'confirm',{...fields,revision,start:days.at(-1)})).status,400);
+
  fields.start=days[3];
  assert.equal((await groupCall(guestKey,'confirm',{...fields,revision})).status,403);
  assert.equal((await groupCall(hostKey,'confirm',{...fields,revision:revision-1})).status,409);
@@ -203,6 +204,10 @@ await test('public directory omits invite and calendars; nickname recovers avail
  assert.ok((await dir.json()).items.some(x=>x.id===id&&x.locked&&Object.keys(x).length===3));
  const read=await groupCall(stranger,'read',{id:g.invite});
  assert.equal(read.group.id,id);assert.equal(read.group.invite,undefined);assert.equal(read.group.me,undefined);
+ assert.equal(read.group.groupPassword,'test-group');
+ assert.equal(read.group.profilePassword,undefined);
+ assert.equal((await groupCall(hostKey,'read',{id})).group.profilePassword,'test-host');
+ assert.ok(!JSON.stringify(db.prepare('SELECT state_json FROM travel_groups WHERE public_id=?').get(id)).includes('test-group'));
  const guest=g.members.find(x=>x.id===g.me);
  const busyDay=days[4];
  assert.equal((await groupCall(guestKey,'month',{id,month,days:[busyDay],reasons:{[busyDay]:'Appointment'}})).status,200);
@@ -212,6 +217,7 @@ await test('public directory omits invite and calendars; nickname recovers avail
  assert.equal((await groupCall(stranger,'login',{id,member:guest.id,profilePassword:'wrong',accessProof:access.accessProof})).status,401);
  const login=await groupCall(stranger,'login',{id,member:guest.id,profilePassword:'test-guest',accessProof:access.accessProof});
  assert.equal(login.group.me,guest.id);
+ assert.equal(login.group.profilePassword,'test-guest');
  assert.equal((await groupCall(stranger,'month',{id,month,days:[]})).status,403);
  assert.equal((await groupCall(login.memberToken,'month',{id,month,days:[],previous:[busyDay],previousReasons:{[busyDay]:'Appointment'}})).status,200);
  assert.deepEqual((await groupCall(guestKey,'read',{id})).group.members.find(x=>x.id===guest.id).reasons,{});
@@ -222,6 +228,35 @@ await test('trip availability applies to every day including the return day',()=
  assert.ok(canStart(members,allowedDays[0],1,'2028-02-01',{allowedDays}));
  assert.ok(!canStart(members,allowedDays[0],2,'2028-02-01',{allowedDays}));
  assert.ok(!canStart(members,allowedDays[0],1,'2028-02-01',{allowedDays,blockedDays:[allowedDays[1]]}));
+});
+await test('busy changes save atomically across months and protect against stale edits',async()=>{
+ const {id}=await pair();
+ const dates=[days.at(-1),nextMonth+'-01',nextMonth+'-02'];
+ const changes=dates.map(day=>({day,busy:true,reason:'Away',previousBusy:false,previousReason:''}));
+ assert.equal((await groupCall(hostKey,'availability',{id,changes:[...changes,{...changes[0],day:'2020-01-01'}]})).status,400);
+ assert.deepEqual((await groupCall(hostKey,'read',{id})).group.members[0].months,{});
+ const saved=await groupCall(hostKey,'availability',{id,changes});
+ assert.equal(saved.status,200);
+ assert.deepEqual(saved.group.members[0].months,{[month]:[dates[0]],[nextMonth]:dates.slice(1)});
+ assert.equal(saved.group.members[0].reasons[dates[2]],'Away');
+ assert.equal((await groupCall(hostKey,'availability',{id,changes})).status,409);
+ const cleared=await groupCall(hostKey,'availability',{id,changes:[{day:dates[1],busy:false,reason:'',previousBusy:true,previousReason:'Away'}]});
+ assert.deepEqual(cleared.group.members[0].months[nextMonth],[dates[2]]);
+});
+await test('legacy group and nickname hashes gain display values only after correct authentication',async()=>{
+ const g=await pair(),id=g.id,token=store.randomHex();
+ const row=db.prepare('SELECT state_json FROM travel_groups WHERE public_id=?').get(id);
+ const stored=JSON.parse(row.state_json);
+ delete stored.password.sealed;
+ delete stored.profiles[g.me].sealed;
+ db.prepare('UPDATE travel_groups SET state_json=? WHERE public_id=?').run(JSON.stringify(stored),id);
+ assert.equal((await groupCall(token,'read',{id:g.invite})).group.groupPassword,undefined);
+ assert.equal((await groupCall(guestKey,'read',{id})).group.profilePassword,undefined);
+ const unlocked=await groupCall(token,'unlock',{id,groupPassword:'test-group'});
+ assert.equal(unlocked.group.groupPassword,'test-group');
+ const loggedIn=await groupCall(token,'login',{id,accessProof:unlocked.accessProof,member:g.me,profilePassword:'test-guest'});
+ assert.equal(loggedIn.group.profilePassword,'test-guest');
+ assert.equal((await groupCall(guestKey,'read',{id})).group.profilePassword,'test-guest');
 });
 console.log(JSON.stringify({passed:results.filter(r=>r.pass).length,total:results.length,results},null,2));
 writeFileSync('.wrangler/audit-followup-results.json',JSON.stringify(results,null,2));

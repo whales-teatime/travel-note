@@ -720,3 +720,71 @@
 .mg-header-actions .mg-text {
   text-align: right;
 }
+
+.mg-trip-key,
+.mg-credentials {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.mg-trip-key {
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 12px;
+}
+.mg-trip-key span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mg-dates button .mg-day-number {
+  gap: 4px;
+  font-size: inherit;
+}
+.mg-trip-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  font: bold 11px/1 sans-serif;
+  font-style: normal;
+}
+.mg-trip-mark.allowed {
+  background: #d6efff;
+  color: #125279;
+}
+.mg-trip-mark.blocked {
+  background: #f2e2fb;
+  color: #703676;
+}
+.mg-busy-range {
+  display: grid;
+  gap: 4px;
+}
+.mg-busy-range select {
+  width: auto;
+  justify-self: start;
+}
+.mg-credentials {
+  margin: -6px 0 18px;
+  font-size: 13px;
+}
+.mg-credentials > * {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+}
+.mg-credentials details {
+  margin: 0;
+}
+.mg-credentials code {
+  display: inline-block;
+  margin-left: 7px;
+  color: #194b3b;
+  overflow-wrap: anywhere;
+}

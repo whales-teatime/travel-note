@@ -64,6 +64,7 @@ function textValue(value: unknown, fallback = '') {
 type RateLimiter = { limit(input: { key: string }): Promise<{ success: boolean }> };
 type RuntimeEnv = {
   DB?: D1Database;
+  GROUP_PASSWORD_KEY?: string;
   ADMIN_MASTER_PASSWORD?: unknown;
   PLAN_READ_RATE_LIMITER?: RateLimiter;
   PLAN_WRITE_RATE_LIMITER?: RateLimiter;
@@ -74,6 +75,10 @@ type RuntimeEnv = {
 };
 
 function runtimeEnv() { return env as unknown as RuntimeEnv; }
+
+export function getGroupPasswordKey() {
+  return runtimeEnv().GROUP_PASSWORD_KEY;
+}
 
 export function getDb() {
   return runtimeEnv().DB;

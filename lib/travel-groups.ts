@@ -1,7 +1,7 @@
 export type Member = {
   id: string;
   name: string;
-  // Missing month means no response. [] explicitly means available all month.
+  // Only recorded busy days restrict availability.
   months: Record<string, string[]>;
   reasons?: Record<string, string>;
 };
@@ -27,6 +27,9 @@ export type Group = {
   locked: boolean;
   invite?: string;
   profileProtected?: boolean;
+  groupPassword?: string;
+  profilePassword?: string;
+  groupPasswordSet?: boolean;
 };
 export const invitePattern = /^[0-9a-f]{36}$/;
 export function koreaToday(now = Date.now()) {
@@ -60,6 +63,27 @@ export function validMonth(value: unknown, today: string): value is string {
     value <= monthPlus(first, 23)
   );
 }
+export function tripDateStatus(
+  day: string,
+  trip: Pick<Idea, 'allowedDays' | 'blockedDays'>,
+) {
+  if (
+    trip.blockedDays?.includes(day) ||
+    (trip.allowedDays?.length && !trip.allowedDays.includes(day))
+  )
+    return 'blocked';
+  return 'allowed';
+}
+
+export type AvailabilityChange = {
+  day: string;
+  busy: boolean;
+  reason: string;
+  previousBusy: boolean;
+  previousReason: string;
+};
+export const MAX_BUSY_DAYS = 366;
+
 export function canStart(
   members: Member[],
   start: string,
@@ -76,18 +100,10 @@ export function canStart(
     return false;
   for (let i = 0; i <= nights; i++) {
     const day = datePlus(start, i);
-    if (constraints?.blockedDays?.includes(day)) return false;
-    if (
-      constraints?.allowedDays?.length &&
-      !constraints.allowedDays.includes(day)
-    )
+    if (!validMonth(day.slice(0, 7), today)) return false;
+    if (constraints && tripDateStatus(day, constraints) === 'blocked')
       return false;
-    if (
-      !members.every((m) => {
-        const busy = m.months[day.slice(0, 7)];
-        return busy && !busy.includes(day);
-      })
-    )
+    if (members.some((member) => member.months[day.slice(0, 7)]?.includes(day)))
       return false;
   }
   return true;

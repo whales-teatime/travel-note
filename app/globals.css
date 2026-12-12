@@ -390,45 +390,45 @@
   position:relative;
   grid-column:1 / -1;
   justify-self:end;
-  display:flex;
-  align-items:flex-start;
-  gap:7px;
-  width:min(253px, 100%);
-  min-height:65px;
-  padding:10px 77px 10px 13px;
-  border:1px solid #ffffff80;
-  border-radius:16px;
-  background:#123f35;
+  margin-right:15px;
+  max-width:calc(100% - 15px);
+  padding:9px 13px;
+  border:1px solid #ffffff90;
+  border-radius:14px;
+  background:var(--hero-ink);
   color:#fff;
-  box-shadow:0 6px 18px #173b3030;
+  box-shadow:0 6px 18px color-mix(in srgb,var(--hero-ink) 25%,transparent);
   text-align:left;
   text-decoration:none;
-  transition:background .18s, box-shadow .18s;
+  transition:background .18s;
 }
-.match-copy { display:grid; gap:3px; min-width:0; line-height:1.25; }
+.match-copy { display:grid; gap:4px; line-height:1.25; }
 .match-copy strong { font-size:14px; letter-spacing:-.04em; }
-.match-copy small { font-size:11px; color:#d3e9e0; line-height:1.35; }
-.match-link svg { flex:none; width:13px; height:13px; margin-top:2px; }
+.match-copy small { font-size:11px; color:#fffd; line-height:1.35; }
 .match-mascot {
   position:absolute;
-  right:3px;
-  bottom:1px;
-  display:block;
-  width:72px;
+  z-index:1;
+  right:-18px;
+  bottom:-15px;
+  width:57px;
   height:auto;
   pointer-events:none;
-  transform-origin:50% 85%;
+  transform-origin:65% 70%;
+  transform:rotate(9deg);
+  filter:drop-shadow(1px 0 #fff) drop-shadow(-1px 0 #fff)
+    drop-shadow(0 1px #fff) drop-shadow(0 -1px #fff)
+    drop-shadow(0 2px 2px #0003);
 }
-.match-link:hover, .match-link:focus-visible { background:#17634d; box-shadow:0 8px 20px #173b3040; }
+.match-link:hover, .match-link:focus-visible { background:color-mix(in srgb,var(--hero-ink) 87%,white); }
 .match-link:focus-visible { outline:2px solid #fff; outline-offset:3px; }
 @media (prefers-reduced-motion:no-preference) {
   .match-link:hover .match-mascot, .match-link:focus-visible .match-mascot {
-    animation:match-mascot-wiggle .26s ease-in-out infinite alternate;
+    animation:match-mascot-wiggle .44s steps(1,end) infinite;
   }
 }
 @keyframes match-mascot-wiggle {
-  from { transform:rotate(-6deg); }
-  to { transform:rotate(6deg); }
+  0%, 100% { transform:rotate(9deg); }
+  50% { transform:rotate(-9deg); }
 }
 .departure-choices+.draft-pill{margin-top:15px}
 .home-landing:has(.match-link){height:100dvh;min-height:0;overflow-y:auto}

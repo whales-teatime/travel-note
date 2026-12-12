@@ -12,6 +12,8 @@
 
 공식 문서: [Workers 요금](https://developers.cloudflare.com/workers/platform/pricing/), [D1 요금](https://developers.cloudflare.com/d1/platform/pricing/), [workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/), [Vercel Hobby](https://vercel.com/docs/plans/hobby).
 
+모임 비밀번호 표시에는 Worker Secret `GROUP_PASSWORD_KEY`가 필요하다. 32바이트 난수를 64자리 소문자 16진수로 생성해 비밀로 등록하고, 데이터 백업과 분리해 보관한다. 같은 키로 암호화한 비밀번호 표시를 유지하려면 계정 이전 시 이 키도 함께 이전한다.
+
 ## 계정 연결 전 확인
 
 ```sh

@@ -1,6 +1,7 @@
 import {
   checkRateLimit,
   getDb,
+  getGroupPasswordKey,
   passwordHash,
   randomHex,
   rateLimitResponse,
@@ -9,6 +10,8 @@ import {
 } from '@/lib/plan-store';
 import {
   canStart,
+  MAX_BUSY_DAYS,
+  type AvailabilityChange,
   datePlus,
   invitePattern,
   koreaToday,
@@ -17,7 +20,7 @@ import {
   type Group,
 } from '@/lib/travel-groups';
 
-type Password = { hash: string; salt: string };
+type Password = { hash: string; salt: string; sealed?: string };
 type State = Pick<Group, 'id' | 'name' | 'owner' | 'members' | 'ideas'> & {
   keys: Record<string, string | string[]>;
   profiles?: Record<string, Password>;
@@ -61,9 +64,63 @@ function travelDates(value: unknown) {
   return [...new Set<string>(value)].sort();
 }
 
-async function makePassword(value: string): Promise<Password> {
+async function passwordEncryptionKey() {
+  const secret = getGroupPasswordKey();
+  if (!secret || !/^[0-9a-f]{64}$/.test(secret)) return undefined;
+  const bytes = Uint8Array.from(secret.match(/../g) ?? [], (value) =>
+    parseInt(value, 16),
+  );
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [
+    'encrypt',
+    'decrypt',
+  ]);
+}
+
+async function sealPassword(value: string, context: string) {
+  const key = await passwordEncryptionKey();
+  if (!key) return undefined;
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const encoder = new TextEncoder();
+  const encrypted = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(context) },
+      key,
+      encoder.encode(value),
+    ),
+  );
+  return btoa(String.fromCharCode(...nonce, ...encrypted));
+}
+
+async function visiblePassword(saved: Password | undefined, context: string) {
+  if (!saved?.sealed) return undefined;
+  try {
+    const key = await passwordEncryptionKey();
+    if (!key) return undefined;
+    const bytes = Uint8Array.from(atob(saved.sealed), (chr) =>
+      chr.charCodeAt(0),
+    );
+    const decrypted = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: bytes.slice(0, 12),
+        additionalData: new TextEncoder().encode(context),
+      },
+      key,
+      bytes.slice(12),
+    );
+    return new TextDecoder().decode(decrypted);
+  } catch {
+    return undefined;
+  }
+}
+
+async function makePassword(value: string, context: string): Promise<Password> {
   const salt = randomHex(16);
-  return { salt, hash: await passwordHash(value, salt) };
+  const [hash, sealed] = await Promise.all([
+    passwordHash(value, salt),
+    sealPassword(value, context),
+  ]);
+  return { salt, hash, sealed };
 }
 
 async function matchesPassword(value: unknown, saved?: Password) {
@@ -75,11 +132,15 @@ async function matchesPassword(value: unknown, saved?: Password) {
   );
 }
 
-function view(
+async function view(
   state: State,
   row: Pick<Row, 'public_id' | 'locked' | 'revision'>,
   me?: string,
-): Group {
+): Promise<Group> {
+  const [groupPassword, profilePassword] = await Promise.all([
+    visiblePassword(state.password, state.id + ':group'),
+    me ? visiblePassword(state.profiles?.[me], state.id + ':' + me) : undefined,
+  ]);
   return {
     id: row.public_id,
     name: state.name,
@@ -88,6 +149,9 @@ function view(
     ideas: state.ideas,
     revision: row.revision,
     locked: !!row.locked,
+    groupPasswordSet: !!state.password,
+    groupPassword,
+    profilePassword,
     me,
     ...(me
       ? { invite: state.id, profileProtected: !!state.profiles?.[me] }
@@ -157,16 +221,20 @@ export async function POST(request: Request) {
       return fail('invalid');
     const owner = randomHex(10);
     const publicId = randomHex();
+    const inviteId = randomHex();
     const state: State = {
-      id: randomHex(),
+      id: inviteId,
       name: groupName,
       owner,
       keys: { [owner]: key },
-      profiles: { [owner]: await makePassword(profilePassword) },
+      profiles: {
+        [owner]: await makePassword(profilePassword, inviteId + ':' + owner),
+      },
       members: [{ id: owner, name, months: {} }],
       ideas: [],
     };
-    if (groupPassword) state.password = await makePassword(groupPassword);
+    if (groupPassword)
+      state.password = await makePassword(groupPassword, state.id + ':group');
     const locked = state.password ? 1 : 0;
     await db
       .prepare(
@@ -176,7 +244,11 @@ export async function POST(request: Request) {
       .run();
     return respond(
       {
-        group: view(state, { public_id: publicId, locked, revision: 1 }, owner),
+        group: await view(
+          state,
+          { public_id: publicId, locked, revision: 1 },
+          owner,
+        ),
       },
       201,
     );
@@ -218,6 +290,20 @@ export async function POST(request: Request) {
     if (!(await matchesPassword(groupPassword, state.password)))
       return fail('group-password', 401);
     accessProof = proof;
+    if (state.password && !state.password.sealed) {
+      const sealed = await sealPassword(groupPassword, state.id + ':group');
+      if (sealed) {
+        state.password.sealed = sealed;
+        const saved = await db
+          .prepare(
+            'UPDATE travel_groups SET state_json=?,revision=revision+1 WHERE id=? AND revision=?',
+          )
+          .bind(JSON.stringify(state), row.id, row.revision)
+          .run();
+        if (!saved.meta.changes) return conflict();
+        row.revision++;
+      }
+    }
   }
   const readable =
     me ||
@@ -227,7 +313,7 @@ export async function POST(request: Request) {
     (proof && body.accessProof === proof);
   if (action === 'read' || action === 'unlock') {
     return readable
-      ? respond({ group: view(state, row, me?.id), accessProof })
+      ? respond({ group: await view(state, row, me?.id), accessProof })
       : respond({
           locked: {
             id: row.public_id,
@@ -266,6 +352,11 @@ export async function POST(request: Request) {
       return fail('legacy-profile', 401);
     if (!(await matchesPassword(profilePassword, state.profiles[member.id])))
       return fail('profile-password', 401);
+    const profile = state.profiles[member.id];
+    profile.sealed ??= await sealPassword(
+      profilePassword,
+      state.id + ':' + member.id,
+    );
     viewer = member.id;
     memberToken = randomHex();
     const newKey = await sha256(memberToken);
@@ -279,7 +370,10 @@ export async function POST(request: Request) {
     const previous = state.profiles?.[me.id];
     if (previous && !(await matchesPassword(body.currentPassword, previous)))
       return fail('profile-password', 401);
-    (state.profiles ??= {})[me.id] = await makePassword(profilePassword);
+    (state.profiles ??= {})[me.id] = await makePassword(
+      profilePassword,
+      state.id + ':' + me.id,
+    );
     // Keep only the current browser session after a password change.
     state.keys[me.id] = key;
   } else if (action === 'group-password') {
@@ -288,19 +382,64 @@ export async function POST(request: Request) {
       (body.groupPassword && !groupPassword)
     )
       return fail('invalid');
-    if (groupPassword) state.password = await makePassword(groupPassword);
+    if (groupPassword)
+      state.password = await makePassword(groupPassword, state.id + ':group');
     else delete state.password;
     row.locked = state.password ? 1 : 0;
   } else if (action === 'join') {
-    if (me) return respond({ group: view(state, row, me.id) });
+    if (me) return respond({ group: await view(state, row, me.id) });
     if (!name || !profilePassword) return fail('invalid');
     if (state.members.some((m) => m.name.toLowerCase() === name.toLowerCase()))
       return fail('duplicate', 409);
     if (state.members.length >= 99) return fail('full');
     viewer = randomHex(10);
     state.keys[viewer] = key;
-    (state.profiles ??= {})[viewer] = await makePassword(profilePassword);
+    (state.profiles ??= {})[viewer] = await makePassword(
+      profilePassword,
+      state.id + ':' + viewer,
+    );
     state.members.push({ id: viewer, name, months: {} });
+  } else if (action === 'availability' && me) {
+    const changes = body.changes as AvailabilityChange[] | undefined;
+    if (
+      !Array.isArray(changes) ||
+      !changes.length ||
+      changes.length > MAX_BUSY_DAYS
+    )
+      return fail('invalid');
+    const seen = new Set<string>();
+    const savedReasons = (me.reasons ??= {});
+    for (const change of changes) {
+      if (
+        !change ||
+        typeof change.day !== 'string' ||
+        change.day < today ||
+        !validMonth(change.day.slice(0, 7), today) ||
+        !monthDates(change.day.slice(0, 7)).includes(change.day) ||
+        seen.has(change.day) ||
+        typeof change.busy !== 'boolean' ||
+        typeof change.reason !== 'string' ||
+        change.reason.length > 120 ||
+        typeof change.previousBusy !== 'boolean' ||
+        typeof change.previousReason !== 'string'
+      )
+        return fail('invalid');
+      seen.add(change.day);
+      const month = change.day.slice(0, 7);
+      const days = me.months[month] ?? [];
+      if (
+        days.includes(change.day) !== change.previousBusy ||
+        (savedReasons[change.day] ?? '') !== change.previousReason
+      )
+        return conflict();
+      const remaining = days.filter((day) => day !== change.day);
+      me.months[month] = change.busy
+        ? [...remaining, change.day].sort()
+        : remaining;
+      const reason = change.busy ? change.reason.trim() : '';
+      if (reason) savedReasons[change.day] = reason;
+      else delete savedReasons[change.day];
+    }
   } else if (action === 'month' && me) {
     const { month, days } = body;
     if (!validMonth(month, today) || !Array.isArray(days) || days.length > 31)
@@ -463,7 +602,11 @@ export async function POST(request: Request) {
   if (!result.meta.changes) return conflict();
   return viewer
     ? respond({
-        group: view(state, { ...row, revision: row.revision + 1 }, viewer),
+        group: await view(
+          state,
+          { ...row, revision: row.revision + 1 },
+          viewer,
+        ),
         editToken,
         memberToken,
       })
