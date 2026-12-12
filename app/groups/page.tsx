@@ -655,11 +655,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const [dragging, setDragging] = useState('');
   const [dragOver, setDragOver] = useState('');
   const [dropError, setDropError] = useState('');
-  const formAnchor = useRef<HTMLDivElement>(null);
   const calendarAnchor = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (start) formAnchor.current?.scrollIntoView({ block: 'nearest' });
-  }, [start]);
   const [adding, setAdding] = useState(false);
   const [building, setBuilding] = useState('');
   const [expandedTrip, setExpandedTrip] = useState('');
@@ -1493,6 +1489,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                 disabled={busy}
                 onClick={() => {
                   setDropError('');
+                  setStart('');
                   setPicking(idea.id);
                   setEditingBusyDays(false);
                   setRange(undefined);
@@ -1519,65 +1516,73 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                     </p>
                   )}
                   {choices.length > 0 && (
-                    <details key={idea.id + month} className="mg-date-list">
-                      <summary>
-                        {t('날짜 목록', 'Date list')}{' '}
-                        <span>({choices.length})</span>
-                      </summary>
-                      <div className="mg-options">
-                        {choices.map((day) => (
-                          <button
-                            key={day}
-                            aria-pressed={start === day}
-                            onClick={() => setStart(start === day ? '' : day)}
-                          >
-                            {format(day)}
-                            {idea.nights > 0
-                              ? ' – ' + format(datePlus(day, idea.nights))
-                              : ''}
-                            <ChevronRight />
-                          </button>
-                        ))}
-                      </div>
-                    </details>
+                    <select
+                      aria-label={t('출발일 선택', 'Select departure')}
+                      value={choices.includes(start) ? start : ''}
+                      disabled={busy}
+                      onChange={(event) => {
+                        if (event.target.value)
+                          tryDate(idea.id, event.target.value);
+                        else setStart('');
+                      }}
+                    >
+                      <option value="">
+                        {t('출발일 선택', 'Select departure')}
+                      </option>
+                      {choices.map((day) => (
+                        <option key={day} value={day}>
+                          {day}
+                        </option>
+                      ))}
+                    </select>
                   )}
-                  <div ref={formAnchor}>
-                    {start &&
-                      choices.includes(start) &&
-                      (owner ? (
-                        <div className="mg-confirmed-actions">
-                          <strong>
-                            {format(start)}
-                            {idea.nights
-                              ? ' – ' + format(datePlus(start, idea.nights))
-                              : ''}
-                          </strong>
-                          <button
-                            className="mg-btn solid"
-                            disabled={busy}
-                            onClick={async () => {
-                              if (
-                                await send({
-                                  action: 'confirm',
-                                  idea: idea.id,
-                                  start,
-                                })
-                              )
-                                setStart('');
-                            }}
-                          >
-                            {t('날짜 확정', 'Confirm dates')}
-                          </button>
-                        </div>
+                  {choices.includes(start) && (
+                    <div className="mg-departure-confirm">
+                      <div className="mg-departure-selection">
+                        <small>{idea.title}</small>
+                        <strong>
+                          {start}
+                          {idea.nights
+                            ? ' – ' + datePlus(start, idea.nights)
+                            : ''}
+                        </strong>
+                      </div>
+                      {owner ? (
+                        <button
+                          className="mg-btn solid"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await send({
+                                action: 'confirm',
+                                idea: idea.id,
+                                start,
+                              })
+                            )
+                              setStart('');
+                          }}
+                        >
+                          {t('날짜 확정', 'Confirm dates')}
+                        </button>
                       ) : (
-                        <p>
+                        <small>
                           {t(
                             '모임장이 이 날짜를 확정할 수 있어요.',
                             'The host can confirm these dates.',
                           )}
-                        </p>
-                      ))}
-                  </div>
+                        </small>
+                      )}
+                      <button
+                        type="button"
+                        className="mg-icon"
+                        disabled={busy}
+                        aria-label={t('날짜 선택 취소', 'Clear selected date')}
+                        onClick={() => setStart('')}
+                      >
+                        <X />
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </section>

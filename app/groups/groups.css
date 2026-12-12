@@ -185,8 +185,7 @@
 .match-page form,
 .match-page label,
 .mg-board aside,
-.mg-slots,
-.mg-options {
+.mg-slots {
   display: grid;
   gap: 15px;
 }
@@ -234,9 +233,7 @@
   color: var(--dim);
 }
 .match-page .mg-btn:hover:enabled,
-.match-page .mg-icon:hover:enabled,
-.mg-options button:hover,
-.mg-options button[aria-pressed='true'] {
+.match-page .mg-icon:hover:enabled {
   background: #edf7f1;
   color: var(--green);
 }
@@ -500,23 +497,7 @@
 .mg-slots {
   gap: 10px;
 }
-.mg-slots > button.mg-text {
-  justify-self: center;
-  padding: 7px;
-}
-.mg-options {
-  gap: 6px;
-}
-.mg-options button {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  padding: 11px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 700;
-  font-size: 14px;
-}
+
 .match-page .mg-subform {
   border-radius: 12px;
   background: #f5f8f5;
@@ -824,20 +805,49 @@
   overflow-wrap: anywhere;
 }
 
-.match-page .mg-date-list {
-  border: 1px solid var(--line);
+.mg-departure-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
   border-radius: 12px;
-  margin: 0;
-  padding: 10px 12px;
+  background: #edf6f1;
 }
-.mg-date-list summary {
-  padding: 2px 0;
+.mg-departure-selection {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
 }
-.mg-date-list .mg-options {
-  max-height: 265px;
-  margin-top: 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.mg-departure-selection > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-departure-selection strong {
+  font-size: 13px;
+  word-break: normal;
+}
+.mg-departure-confirm button {
+  flex: none;
+}
+@media (max-width: 820px) {
+  .match-page:has(.mg-departure-confirm) .match-wrap {
+    padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+  .mg-departure-confirm {
+    position: fixed;
+    z-index: 2;
+    inset-inline: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    box-shadow: 0 5px 24px #193a3226;
+  }
+  .match-page .mg-departure-confirm .mg-icon {
+    min-width: 28px;
+    padding-inline: 4px;
+  }
 }
 
 .mg-calendar .mg-dates button.confirmed-trip {
