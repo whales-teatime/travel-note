@@ -2,6 +2,8 @@
 
 import { type DragEvent, type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import {quiet, useSlidingTab, useStopMotion, WhaleLoader} from '@/components/diary-motion';
+import {Utensils, Coffee, Camera, BedDouble, TrainFront, Bookmark} from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronUp, CircleAlert, Clock3,
@@ -296,6 +298,28 @@ function costValues(stop:Pick<Stop,'costPerPerson'|'costTotal'>,people:number){
   return {personal,total};
 }
 function currencyUnit(currency:'KRW'|'USD'){return currency==='USD'?'$':'₩'}
+const categoryIcons={식사:Utensils,간식:Coffee,관광:Camera,숙소:BedDouble,교통:TrainFront,기타:Bookmark};
+const arrivingPins=new WeakSet<Stop>();
+function landOnce(stop:Stop){return arrivingPins.delete(stop)&&!quiet()}
+function Budget({value,language,currency}:{value:number;language:'ko'|'en';currency:'KRW'|'USD'}){
+ const current=useRef(value);
+ const label=useRef<HTMLElement>(null);
+ useEffect(()=>{
+   const from=current.current,el=label.current;
+   if(!el||from===value||quiet()){current.current=value;return}
+   const start=performance.now();
+   let frame=0;
+   function draw(now:number){
+     const t=Math.min(1,Math.max(0,(now-start)/260));
+     current.current=from+(value-from)*(1-(1-t)**3);
+     if(el)el.textContent=formatMoney(current.current,language,currency);
+     if(t<1)frame=requestAnimationFrame(draw);
+   }
+   draw(start);
+   return ()=>cancelAnimationFrame(frame);
+ },[value,language,currency]);
+ return <bdi ref={label} className="diary-money">{formatMoney(value,language,currency)}</bdi>
+}
 function formatMoney(value:number,language:'ko'|'en'='ko',currency:'KRW'|'USD'='KRW'){const amount=Math.round(value).toLocaleString(language==='en'?'en-US':'ko-KR');return `${currencyUnit(currency)}${amount}`}
 function formatFuelMoney(value:number,language:'ko'|'en'='ko'){return `₩${Math.round(value).toLocaleString(language==='en'?'en-US':'ko-KR')}`}
 function mapProviderName(provider:MapProvider,_language:'ko'|'en'='ko'){return provider==='google'?'Google Maps':provider==='osm'?'OpenStreetMap':'NAVER Maps'}
@@ -655,7 +679,7 @@ function NaverMap({stops,clientId,destination,onSelect,placeResults,onPlaceSelec
     overlaysRef.current.forEach(o=>{try{o?.setMap(null)}catch{}}); overlaysRef.current=[];
     stops.forEach((stop,index)=>{
       const position=new naver.maps.LatLng(stop.lat,stop.lng), color=distancePinColor(stop,orderedDays,distanceMode===true,distanceBaseIds.includes(stop.id));
-      const marker=new naver.maps.Marker({map,position,title:stop.name,clickable:true,draggable:editableStopId===stop.id,zIndex:100+index,icon:{content:`<button type="button" class="naver-marker${focusRequest?.id===stop.id?' is-focused':''}" style="--pin:${color}" aria-label="${escapeHtml(stop.name)} 정보 보기"><span>${index+1}</span></button>`,anchor:new naver.maps.Point(20,45)}});
+      const marker=new naver.maps.Marker({map,position,title:stop.name,clickable:true,draggable:editableStopId===stop.id,zIndex:100+index,icon:{content:`<button type="button" class="naver-marker${landOnce(stop)?' pin-arrival':''}${focusRequest?.id===stop.id?' is-focused':''}" style="--pin:${color}" aria-label="${escapeHtml(stop.name)} 정보 보기"><span>${index+1}</span></button>`,anchor:new naver.maps.Point(20,45)}});
       (marker as any).__stopId=stop.id;
       naver.maps.Event.addListener(marker,'click',()=>onSelect(stop));
       if(editableStopId===stop.id){naver.maps.Event.addListener(marker,'dragend',()=>{const point=marker.getPosition();onStopPositionChange(stop.id,point.lat(),point.lng())})}
@@ -736,7 +760,7 @@ function NaverMap({stops,clientId,destination,onSelect,placeResults,onPlaceSelec
   return <div className="map-stage">
     <div ref={containerRef} className="map-canvas" aria-label={text('네이버 지도','Naver Map')} />
     {status!=='ready'&&<div className="map-gate"><div className="map-gate-card">
-      {status==='loading'?<><div className="loading-orbit"/><strong>{text('네이버 지도를 연결하는 중','Connecting to Naver Maps')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></>:status==='error'?<><CircleAlert/><strong>{text('네이버 지도 인증에 실패했습니다','Naver Maps authentication failed')}</strong><span>{text('Maps 앱의 10자 Client ID와 등록된 웹 서비스 URL을 확인해주세요.','Check the 10-character Maps Client ID and the registered web service URL.')}</span></>:<><Map className="text-[#03c75a]"/><strong>{text('네이버 지도 연결이 필요합니다','Naver Maps connection required')}</strong><span>{text('설정에서 Maps Client ID를 입력하면 실제 지도가 열립니다.','Add your Maps Client ID in settings to open the live map.')}</span></>}
+      {status==='loading'?<><WhaleLoader/><strong>{text('네이버 지도를 연결하는 중','Connecting to Naver Maps')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></>:status==='error'?<><CircleAlert/><strong>{text('네이버 지도 인증에 실패했습니다','Naver Maps authentication failed')}</strong><span>{text('Maps 앱의 10자 Client ID와 등록된 웹 서비스 URL을 확인해주세요.','Check the 10-character Maps Client ID and the registered web service URL.')}</span></>:<><Map className="text-[#03c75a]"/><strong>{text('네이버 지도 연결이 필요합니다','Naver Maps connection required')}</strong><span>{text('설정에서 Maps Client ID를 입력하면 실제 지도가 열립니다.','Add your Maps Client ID in settings to open the live map.')}</span></>}
     </div></div>}
     {mapFocused&&<button type="button" className="map-planner-toggle" onClick={event=>{event.stopPropagation();onToggleMapFocus()}} aria-label={text('일정 패널 펼치기','Expand planner')}><ChevronDown/>{text('일정 보기','View plans')}</button>}
     <button type="button" className="map-home-button" onClick={fitItinerary} aria-label={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')} title={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')}><House/></button>
@@ -804,7 +828,7 @@ function GoogleMap({stops,apiKey,destination,onSelect,placeResults,onPlaceSelect
     stops.forEach((stop,index)=>{
       const isFocused=focusRequest?.id===stop.id;
       const color=distancePinColor(stop,orderedDays,distanceMode===true,distanceBaseIds.includes(stop.id));
-      const marker=new google.maps.Marker({map,position:{lat:stop.lat,lng:stop.lng},title:stop.name,clickable:true,draggable:editableStopId===stop.id,zIndex:100+index,label:{text:String(index+1),color:'#fff',fontWeight:'800'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:isFocused?22:17,fillColor:color,fillOpacity:1,strokeColor:isFocused?'#03a94d':'#fff',strokeWeight:isFocused?5:3},animation:isFocused?google.maps.Animation.BOUNCE:undefined});
+      const marker=new google.maps.Marker({map,position:{lat:stop.lat,lng:stop.lng},title:stop.name,clickable:true,draggable:editableStopId===stop.id,zIndex:100+index,label:{text:String(index+1),color:'#fff',fontWeight:'800'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:isFocused?22:17,fillColor:color,fillOpacity:1,strokeColor:isFocused?'#03a94d':'#fff',strokeWeight:isFocused?5:3},animation:isFocused?google.maps.Animation.BOUNCE:landOnce(stop)?google.maps.Animation.DROP:undefined});
       (marker as any).__stopId=stop.id;
       marker.addListener('click',()=>onSelect(stop));
       if(editableStopId===stop.id)marker.addListener('dragend',()=>{const point=marker.getPosition();if(point)onStopPositionChange(stop.id,point.lat(),point.lng())});
@@ -868,7 +892,7 @@ function GoogleMap({stops,apiKey,destination,onSelect,placeResults,onPlaceSelect
   },[placeResults,status,onPlaceSelect,language]);
   return <div className="map-stage">
     <div ref={containerRef} className="map-canvas" aria-label={text('Google 지도','Google Map')}/>
-    {status!=='ready'&&<div className="map-gate"><div className="map-gate-card">{status==='loading'?<><div className="loading-orbit"/><strong>{text('Google 지도를 연결하는 중','Connecting to Google Maps')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></>:status==='error'?<><CircleAlert/><strong>{text('Google 지도 인증에 실패했습니다','Google Maps authentication failed')}</strong><span>{text('API 키와 허용된 웹사이트 주소를 확인해주세요.','Check the API key and allowed website addresses.')}</span></>:<><Map className="text-[#4285f4]"/><strong>{text('해외 지도를 준비 중이에요','International maps are not connected yet')}</strong><span>{text('Google Maps API 키를 연결하면 해외 장소를 검색할 수 있어요.','Connect a Google Maps API key to search places worldwide.')}</span></>}</div></div>}
+    {status!=='ready'&&<div className="map-gate"><div className="map-gate-card">{status==='loading'?<><WhaleLoader/><strong>{text('Google 지도를 연결하는 중','Connecting to Google Maps')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></>:status==='error'?<><CircleAlert/><strong>{text('Google 지도 인증에 실패했습니다','Google Maps authentication failed')}</strong><span>{text('API 키와 허용된 웹사이트 주소를 확인해주세요.','Check the API key and allowed website addresses.')}</span></>:<><Map className="text-[#4285f4]"/><strong>{text('해외 지도를 준비 중이에요','International maps are not connected yet')}</strong><span>{text('Google Maps API 키를 연결하면 해외 장소를 검색할 수 있어요.','Connect a Google Maps API key to search places worldwide.')}</span></>}</div></div>}
     {mapFocused&&<button type="button" className="map-planner-toggle" onClick={event=>{event.stopPropagation();onToggleMapFocus()}} aria-label={text('일정 패널 펼치기','Expand planner')}><ChevronDown/>{text('일정 보기','View plans')}</button>}
     <button type="button" className="map-home-button" onClick={fitItinerary} aria-label={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')} title={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')}><House/></button>
     <div className="map-legend"><div className="map-legend-days">{visibleLegendDays.map(day=><button type="button" key={day} className={`map-date-button ${activeDay===day?'is-active':''}`} aria-pressed={activeDay===day} onClick={()=>onDayChange(day)}><i style={{background:dayColor(day,orderedDays)}}/>{formatTripDate(dateLabels[day],false,language)}</button>)}</div>{orderedDays.length>6&&<button type="button" className="map-legend-toggle" onClick={()=>setLegendExpanded(current=>!current)} aria-expanded={legendExpanded}>{legendExpanded?<><ChevronUp/>{text('접기','Collapse')}</>:<><ChevronDown/>+{orderedDays.length-visibleLegendDays.length}{text('일',' days')}</>}</button>}</div>
@@ -1042,7 +1066,7 @@ function OsmMap({stops,destination,onSelect,placeResults,onPlaceSelect,dateLabel
     }
     const Marker=maplibreRef.current?.Marker;if(!Marker)return;
     current.stops.forEach((stop,index)=>{
-      const element=document.createElement('div');element.className='osm-stop-icon-wrap';element.innerHTML=`<span class="osm-stop-icon${focusRequest?.id===stop.id?' is-focused':''}" style="--pin:${distancePinColor(stop,Object.keys(dateLabels),current.distanceMode===true,current.distanceBaseIds.includes(stop.id))}">${index+1}</span>`;element.setAttribute('title',stop.name);element.setAttribute('aria-label',stop.name);
+      const element=document.createElement('div');element.className='osm-stop-icon-wrap';element.innerHTML=`<span class="osm-stop-icon${landOnce(stop)?' pin-arrival':''}${focusRequest?.id===stop.id?' is-focused':''}" style="--pin:${distancePinColor(stop,Object.keys(dateLabels),current.distanceMode===true,current.distanceBaseIds.includes(stop.id))}">${index+1}</span>`;element.setAttribute('title',stop.name);element.setAttribute('aria-label',stop.name);
       element.addEventListener('click',event=>{event.stopPropagation();current.onSelect(stop)});
       // Urban sights often sit within a few blocks of one another. Spread
       // nearby pins by a small screen offset so every numbered stop remains
@@ -1119,7 +1143,7 @@ function OsmMap({stops,destination,onSelect,placeResults,onPlaceSelect,dateLabel
 
   return <div className="map-stage osm-map-stage">
     <div ref={containerRef} className="map-canvas" aria-label={text('지도','Map')}/>
-    {status==='loading'&&<div className="map-gate map-gate-transparent"><div className="map-gate-card"><div className="loading-orbit"/><strong>{text('지도 준비 중','Preparing the map')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></div></div>}
+    {status==='loading'&&<div className="map-gate map-gate-transparent"><div className="map-gate-card"><WhaleLoader/><strong>{text('지도 준비 중','Preparing the map')}</strong><span>{text('잠시만 기다려주세요.','Just a moment.')}</span></div></div>}
     {status==='error'&&<div className="map-gate"><div className="map-gate-card"><CircleAlert/><strong>{text('지도를 불러오지 못했어요','The map could not be loaded')}</strong><span>{text('잠시 후 새로고침해 주세요.','Please refresh and try again.')}</span></div></div>}
     {mapFocused&&<button type="button" className="map-planner-toggle" onClick={event=>{event.stopPropagation();onToggleMapFocus()}} aria-label={text('일정 패널 펼치기','Expand planner')}><ChevronDown/>{text('일정 보기','View plans')}</button>}
     <button type="button" className="map-home-button" onClick={fitItinerary} aria-label={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')} title={stops.length?text('전체 동선 한눈에 보기','Fit the whole route'):text('여행지 전체 보기','Fit the destination')}><House/></button>
@@ -1308,7 +1332,7 @@ export default function Home(){
         const value=input as Partial<Stop>;
         if(!value.day||!dayKeys.includes(value.day)||!value.time||!/^([01]\d|2[0-3]):[0-5]\d$/.test(value.time)||!value.name||!value.address||typeof value.lat!=='number'||typeof value.lng!=='number'||!value.category||!categories.includes(value.category))throw new Error('일정 정보가 올바르지 않습니다.');
         const stop:Stop={id:`tool-${Date.now()}`,day:value.day,time:value.time,name:value.name,category:value.category,memo:value.memo||'',address:value.address,lat:value.lat,lng:value.lng};
-        setStops(current=>insertStopByTime(current,stop)); setActiveDay(stop.day);
+        arrivingPins.add(stop);setStops(current=>insertStopByTime(current,stop)); setActiveDay(stop.day);
         return {added:true,id:stop.id,day:stop.day,name:stop.name};
       }
     },{signal:lifecycle.signal})).catch(()=>{});
@@ -1446,7 +1470,7 @@ export default function Home(){
     if(next.editPolicy==='password'&&((!editPasswordConfigured&&!editPassword.trim())||(editPasswordTouched&&!editPassword.trim()))){setEditPasswordWarningOpen(true);return}
     const nextStart=dateDayKey(next.startDate)||firstDefaultDay;setTripSettings(next);setSettingsDraft(next);setStops(current=>current.map(stop=>({...stop,day:normalizeStoredDay(stop.day,next.startDate,next.endDate),mapProvider:stop.mapProvider||next.mapProvider})));setActiveDay(nextStart);setCustomDay(nextStart);localStorage.setItem('route-note-trip-settings',JSON.stringify(next));setDestinationSuggestionsOpen(false);setLinkedDestinationIndex(null);setLinkedDestinationSuggestionsOpen(false);setSettingsOpen(false);
   };
-  const addStop=()=>{if(!picked)return;const provider=tripSettings.mapProvider;const stop:Stop={id:`${Date.now()}`,day:activeDay,time:newTime,name:placeTitle(picked,language),category:newCategory,memo:newMemo.trim(),address:placeAddress(picked,language),lat:Number(picked.mapy)/1e7,lng:Number(picked.mapx)/1e7,mapProvider:provider,placeId:picked.placeId,...(provider==='naver'?{naverLink:naverPlaceUrl({name:cleanTitle(picked.title),address:picked.roadAddress||picked.address})}:{})};setStops(current=>insertStopByTime(current,stop));setAddOpen(false);setQuery('');setPicked(null);setNewMemo('')};
+  const addStop=()=>{if(!picked)return;const provider=tripSettings.mapProvider;const stop:Stop={id:`${Date.now()}`,day:activeDay,time:newTime,name:placeTitle(picked,language),category:newCategory,memo:newMemo.trim(),address:placeAddress(picked,language),lat:Number(picked.mapy)/1e7,lng:Number(picked.mapx)/1e7,mapProvider:provider,placeId:picked.placeId,...(provider==='naver'?{naverLink:naverPlaceUrl({name:cleanTitle(picked.title),address:picked.roadAddress||picked.address})}:{})};arrivingPins.add(stop);setStops(current=>insertStopByTime(current,stop));setAddOpen(false);setQuery('');setPicked(null);setNewMemo('')};
   const closeEdit=()=>{setEditing(null);setEditDraft(null);setEditMapResults([]);setOsmEditQuery('')};
   const openEdit=(stop:Stop)=>{setSelected(null);setEditing(stop);setEditDraft({...stop});setEditQuery(stop.name);setEditMapResults([]);setOsmEditQuery('');setEditPlaceLinked(true)};
   const saveEdit=()=>{if(!editing||!editDraft||!isValidTime(editDraft.time))return;const updated={...editDraft,name:editDraft.name.trim()||editing.name,memo:editDraft.memo.trim(),pinColor:editDraft.pinColor&&/^#[0-9a-f]{6}$/i.test(editDraft.pinColor)?editDraft.pinColor:undefined};setStops(current=>{const next=current.map(stop=>stop.id===editing.id?updated:stop);localStorage.setItem('route-note-stops',JSON.stringify(next));return next});if(selected?.id===editing.id)setSelected(updated);closeEdit();if(planId)window.setTimeout(()=>void savePlanRef.current(),0)};
@@ -1462,7 +1486,7 @@ export default function Home(){
   const continueCustomPin=()=>{if(customPin){setCustomPinMode(false);setCustomPinOpen(true)}};
   const cancelCustomPin=()=>{setCustomPinMode(false);setCustomPin(null);setCustomPinOpen(false);setCustomAddressError('')};
   const findCustomAddress=async()=>{const value=customAddress.trim();if(!value)return;setCustomAddressSearching(true);setCustomAddressError('');try{const point=tripSettings.mapProvider==='google'?await googleGeocodeAddress(value,googleKey,language):tripSettings.mapProvider==='osm'?await osmGeocodeAddress(value,language):await geocodeAddress(value);setCustomPin({lat:point.lat,lng:point.lng});setCustomAddress(point.address)}catch(error){setCustomAddressError(error instanceof Error?error.message:text('주소를 찾지 못했습니다.','Address not found.'))}finally{setCustomAddressSearching(false)}};
-  const addCustomStop=()=>{if(!customPin||!customName.trim()||!isValidTime(customTime))return;const stop:Stop={id:`custom-${Date.now()}`,day:customDay,time:customTime,name:customName.trim(),category:customCategory,memo:customMemo.trim(),address:customAddress.trim()||text('지도에서 직접 지정한 위치','Location selected on the map'),lat:customPin.lat,lng:customPin.lng,customLocation:true,mapProvider:tripSettings.mapProvider};setStops(current=>insertStopByTime(current,stop));setActiveDay(customDay);cancelCustomPin()};
+  const addCustomStop=()=>{if(!customPin||!customName.trim()||!isValidTime(customTime))return;const stop:Stop={id:`custom-${Date.now()}`,day:customDay,time:customTime,name:customName.trim(),category:customCategory,memo:customMemo.trim(),address:customAddress.trim()||text('지도에서 직접 지정한 위치','Location selected on the map'),lat:customPin.lat,lng:customPin.lng,customLocation:true,mapProvider:tripSettings.mapProvider};arrivingPins.add(stop);setStops(current=>insertStopByTime(current,stop));setActiveDay(customDay);cancelCustomPin()};
   const startLocationEdit=()=>{if(!selected)return;setLocationEditingId(selected.id);setSelected(null)};
   const unlockPlan=async()=>{
     if(!protectedPlanId||!passwordPrompt)return;
@@ -1549,6 +1573,8 @@ export default function Home(){
     return()=>window.clearInterval(timer);
   },[planLoading]);
 
+  const tabRef=useSlidingTab(activeDay);
+  const listRef=useStopMotion(dayStops.map(stop=>stop.id).join('|'));
   const visibleDayKeys=useMemo(()=>{if(dayKeys.length<=6||daysExpanded)return dayKeys;const first=dayKeys.slice(0,5);return first.includes(activeDay)?first:[...first,activeDay]},[dayKeys,daysExpanded,activeDay]);
   const pickEditPlace=async(place:SearchPlace|null)=>{if(!place||!editDraft)return;try{const resolved=await resolveSearchPlace(place,tripSettings.mapProvider,googleKey,language);if(!resolved)return;const name=placeTitle(resolved,language);setEditQuery(name);setEditPlaceLinked(true);setEditMapResults([resolved]);setEditDraft({...editDraft,name,address:placeAddress(resolved,language),lat:Number(resolved.mapy)/1e7,lng:Number(resolved.mapx)/1e7,mapProvider:tripSettings.mapProvider,placeId:resolved.placeId,...(tripSettings.mapProvider==='naver'?{naverLink:naverPlaceUrl({name:cleanTitle(resolved.title),address:resolved.roadAddress||resolved.address})}:{naverLink:undefined})})}catch(error){setPlanSaveMessage(error instanceof Error?error.message:text('장소를 확인하지 못했습니다.','Could not load this place.'))}};
   const distanceBaseIds=(tripSettings.distanceBaseIds||[]).filter(id=>stops.some(stop=>stop.id===id));
@@ -1563,14 +1589,14 @@ export default function Home(){
       <Link className="brand" href="/"><span className="brand-mark"><Navigation/></span><span>{text('여행을 떠나요', 'Let’s Travel')}</span></Link>
       <div className="trip-title"><strong>{tripSettings.title}</strong><span>{formatTripDate(tripSettings.startDate,false,language)} — {formatTripDate(tripSettings.endDate,false,language)} · {tripSettings.people}{text('명', ' people')}</span></div>
       <div className="top-actions">
-        <div className="trip-cost-total" aria-label={text('전체 예상 경비','Total estimated budget')}><span>{text('전체 예상 경비','Total budget')}</span><strong>{formatMoney(tripCostSummary.personal,language,currency)} <small>{text('개인별','per person')}</small> · {formatMoney(tripCostSummary.total,language,currency)} <small>{text('총 비용','total')}</small></strong></div>
+        <div className="trip-cost-total" aria-label={text('전체 예상 경비','Total estimated budget')}><span>{text('전체 예상 경비','Total budget')}</span><strong><Budget value={tripCostSummary.personal} language={language} currency={currency}/> <small>{text('개인별','per person')}</small> · <Budget value={tripCostSummary.total} language={language} currency={currency}/> <small>{text('총 비용','total')}</small></strong></div>
         {adminMode&&<Button variant="outline" className="admin-mode-button" onClick={()=>void logoutAdmin()} title={text('관리자 세션 종료','Exit admin session')} aria-label={text('관리자 세션 종료','Exit admin session')}><LockKeyhole/></Button>}
         {planId&&<>
           <Button variant="outline" className="plan-copy-button" aria-label={text('계획 복제','Duplicate plan')} onClick={()=>void duplicatePlan()} disabled={Boolean(planAction)||planLoading}><Copy/><span>{planAction==='duplicate'?text('복제 중…','Duplicating…'):text('계획 복제','Duplicate')}</span></Button>
           <Button variant="outline" className="plan-delete-button" aria-label={text('계획 삭제','Delete plan')} onClick={()=>setDeleteDialogOpen(true)} disabled={Boolean(planAction)||planLoading||!canEdit}><Trash2/><span>{text('계획 삭제','Delete plan')}</span></Button>
         </>}
         <Button variant="outline" className={`plan-save-button ${planSaveMessage==='저장됨'?'is-saved':''}`} aria-label={text('계획 저장','Save plan')} onClick={()=>void savePlan()} disabled={planSaving||planLoading||Boolean(planId&&!canEdit)}><Save/><span>{planSaving?text('저장 중…','Saving…'):text('계획 저장','Save plan')}</span></Button>
-        {planSaveMessage&&<output className={`save-feedback ${planSaveMessage==='저장됨'||planSaveMessage==='복제본이 저장목록에 추가됐어요.'?'is-success':'is-error'}`} aria-live="polite">{planSaveMessage}</output>}
+        {planSaveMessage&&<output className={`save-feedback ${planSaveMessage==='저장됨'||planSaveMessage==='복제본이 저장목록에 추가됐어요.'?'is-success':'is-error'}`} aria-live="polite">{planSaveMessage==='저장됨'?text('계획을 저장했어요.','Plan saved.'):planSaveMessage}</output>}
         <Button variant="outline" className="settings-button" aria-label={text('여행 일정','Trip settings')} onClick={()=>{setSettingsDraft(tripSettings);setSettingsOpen(true)}}><CalendarDays/><span>{text('여행 일정','Trip settings')}</span></Button>
       </div>
     </header>
@@ -1628,20 +1654,20 @@ export default function Home(){
     <section className={`workspace ${mapFocused?'map-focused':''} ${plannerCollapsed?'planner-collapsed':''} ${editing?'edit-map-active':''}`}>
       <aside ref={plannerPanelRef} className="planner-panel" onDragOver={updateDragAutoScroll} onWheel={handlePlannerWheel}>
         {planId&&!canEdit&&<div className="inline-notice plan-readonly-notice"><CircleAlert/><span>{tripSettings.editPolicy==='password'?text('편집 비밀번호를 입력하면 일정을 수정할 수 있어요.','Enter the editing password to make changes.'):tripSettings.editPolicy==='all'?text('열람 비밀번호로 계획을 열면 수정할 수 있어요.','Open the plan with its viewing password to edit it.'):text('작성자의 편집 토큰이 있어야 일정을 바꿀 수 있어요.','The author token is required to edit this plan.')}</span>{tripSettings.editPolicy==='password'&&<Button variant="outline" onClick={()=>setEditPasswordPromptOpen(true)}>{text('편집 비밀번호 입력','Enter editing password')}</Button>}</div>}
-        <div className="day-switch-wrap"><div className={`day-switch ${dayKeys.length>6&&!daysExpanded?'is-collapsed':''}`} role="tablist" aria-label={text('여행 날짜','Trip dates')}>{visibleDayKeys.map(day=>{const index=dayKeys.indexOf(day);return <button key={day} role="tab" aria-selected={activeDay===day} onClick={()=>setActiveDay(day)}><span style={{color:dayColor(day,dayKeys)}}>DAY {index+1}</span><strong>{formatTripDate(dayDates[day],true,language)}</strong></button>})}</div>{dayKeys.length>6&&<button type="button" className="day-rollup-toggle" onClick={()=>setDaysExpanded(current=>!current)} aria-expanded={daysExpanded}>{daysExpanded?<><ChevronUp/>{text('일정 접기','Collapse days')}</>:<><ChevronDown/>{text(`전체 ${dayKeys.length}일 보기`,`View all ${dayKeys.length} days`)}</>}</button>}</div>
+        <div className="day-switch-wrap"><div ref={tabRef} className={`day-switch ${dayKeys.length>6&&!daysExpanded?'is-collapsed':''}`} role="tablist" aria-label={text('여행 날짜','Trip dates')}>{visibleDayKeys.map(day=>{const index=dayKeys.indexOf(day);return <button key={day} role="tab" aria-selected={activeDay===day} onClick={()=>setActiveDay(day)}>{activeDay===day&&<i className="day-glider" aria-hidden="true"/>}<span style={{color:dayColor(day,dayKeys)}}>DAY {index+1}</span><strong>{formatTripDate(dayDates[day],true,language)}</strong></button>})}</div>{dayKeys.length>6&&<button type="button" className="day-rollup-toggle" onClick={()=>setDaysExpanded(current=>!current)} aria-expanded={daysExpanded}>{daysExpanded?<><ChevronUp/>{text('일정 접기','Collapse days')}</>:<><ChevronDown/>{text(`전체 ${dayKeys.length}일 보기`,`View all ${dayKeys.length} days`)}</>}</button>}</div>
         <div className="panel-heading"><div><span><CalendarDays/>{tripSettings.viewMode==='distance'?text('거리 비교','Distance comparison'):text('방문 순서','Visit order')}</span><strong>{dayStops.length}{text('개 장소',' stops')}</strong></div></div>
-        <div className="mobile-trip-cost-total" aria-label={text('전체 예상 경비','Total estimated budget')}><span>{text('전체 예상 경비','Total budget')}</span><strong><b>{formatMoney(tripCostSummary.personal,language,currency)} <small>{text('개인별','per person')}</small></b><i>·</i><b>{formatMoney(tripCostSummary.total,language,currency)} <small>{text('총 비용','total')}</small></b></strong></div>
+        <div className="mobile-trip-cost-total" aria-label={text('전체 예상 경비','Total estimated budget')}><span>{text('전체 예상 경비','Total budget')}</span><strong><b><Budget value={tripCostSummary.personal} language={language} currency={currency}/> <small>{text('개인별','per person')}</small></b><i>·</i><b><Budget value={tripCostSummary.total} language={language} currency={currency}/> <small>{text('총 비용','total')}</small></b></strong></div>
         {tripSettings.viewMode==='distance'&&<DistanceComparison stops={dayStops} dayKeys={dayKeys} baseIds={distanceBaseIds} text={text} language={language}/>}
-        <div className="stop-list">
+        <div ref={listRef} className="stop-list">
           {dayStops.map((stop,index)=>{
-            const previous=dayStops[index-1],gap=previous?distanceKm(previous,stop):null,reverse=previous&&timeMinutes(stop.time)<timeMinutes(previous.time);
+            const CategoryIcon=categoryIcons[stop.category]||Bookmark;const previous=dayStops[index-1],gap=previous?distanceKm(previous,stop):null,reverse=previous&&timeMinutes(stop.time)<timeMinutes(previous.time);
             return <div key={stop.id}>
               {gap!==null&&<div className="distance-chip"><span/>{text('직선 ','Straight line ')}{gap<1?`${Math.round(gap*1000)}m`:`${gap.toFixed(1)}km`}</div>}
               <article data-stop-id={stop.id} className={`stop-card ${draggedId===stop.id?'is-dragging':''} ${dragOverId===stop.id&&draggedId!==stop.id?'is-drag-over':''} ${justMovedId===stop.id?'just-moved':''}`} draggable={canDragCards} onContextMenu={event=>{if(!canDragCards)event.preventDefault()}} onDragStart={()=>{if(canDragCards){draggedIdRef.current=stop.id;setDraggedId(stop.id)}}} onDragOver={event=>{if(!canDragCards)return;event.preventDefault();if(draggedId!==stop.id)setDragOverId(stop.id)}} onDragLeave={()=>setDragOverId(current=>current===stop.id?null:current)} onDrop={()=>{if(canDragCards)reorderByDrop(stop.id)}} onDragEnd={()=>{draggedIdRef.current=null;stopDragAutoScroll();setDraggedId(null);setDragOverId(null)}}>
                 <div className="drag-handle" aria-hidden="true"><GripVertical/></div>
                 <div className="order-pin" style={{background:distancePinColor(stop,dayKeys,tripSettings.viewMode==='distance',distanceBaseIds.includes(stop.id))}}>{index+1}</div>
                 <div className="stop-main">
-                  <div className="stop-time"><Clock3 className={reverse?'time-warning':''}/><span className={reverse?'time-warning':''} title={reverse?text('앞 장소보다 시간이 이릅니다.','This time is earlier than the previous stop.'):undefined}>{stop.time}</span><span className="stop-category">{text(stop.category,stop.category==='식사'?'Meal':stop.category==='간식'?'Snack':stop.category==='관광'?'Sightseeing':stop.category==='숙소'?'Stay':stop.category==='교통'?'Transport':'Other')}</span></div>
+                  <div className="stop-time"><Clock3 className={reverse?'time-warning':''}/><span className={reverse?'time-warning':''} title={reverse?text('앞 장소보다 시간이 이릅니다.','This time is earlier than the previous stop.'):undefined}>{stop.time}</span><span className="stop-category"><CategoryIcon aria-hidden="true"/>{text(stop.category,stop.category==='식사'?'Meal':stop.category==='간식'?'Snack':stop.category==='관광'?'Sightseeing':stop.category==='숙소'?'Stay':stop.category==='교통'?'Transport':'Other')}</span></div>
                   <strong>{stop.name}</strong>
                   {stop.memo&&<p>{stop.memo}</p>}
                   <div className='stop-cost' onClick={e=>e.stopPropagation()}><span className='cost-label'>{text('예상 경비','Estimated cost')}</span><div className='cost-fields'><label className={stop.costBasis==='person'?'cost-field entered':stop.costBasis==='total'?'cost-field calculated':'cost-field'}><span>{text('개인별','Per person')}</span><div><Input type='text' inputMode='numeric' value={costInputValue(stop.costPerPerson)} onChange={e=>updateStopCost(stop.id,'person',e.target.value)} placeholder='0'/><b>{currencyUnit(currency)}</b></div></label><label className={stop.costBasis==='total'?'cost-field entered':stop.costBasis==='person'?'cost-field calculated':'cost-field'}><span>{text('총 비용','Total')}</span><div><Input type='text' inputMode='numeric' value={costInputValue(stop.costTotal)} onChange={e=>updateStopCost(stop.id,'total',e.target.value)} placeholder='0'/><b>{currencyUnit(currency)}</b></div></label></div></div>
@@ -1654,7 +1680,7 @@ export default function Home(){
             </div>
           })}
         </div>
-        <div className="day-cost-summary" aria-label={`${formatTripDate(dayDates[activeDay],false,language)} ${text('예상 경비 총합','estimated budget total')}`}><div><span>{formatTripDate(dayDates[activeDay],false,language)} {text('예상 경비 총합','estimated budget total')}</span><small>{text('입력한 장소 비용 기준','Based on entered place costs')}</small></div><strong><span><em>{text('개인별','Per person')}</em>{formatMoney(dayCostSummary.personal,language,currency)}</span><span><em>{text('총 비용','Total')}</em>{formatMoney(dayCostSummary.total,language,currency)}</span></strong></div>
+        <div className="day-cost-summary" aria-label={`${formatTripDate(dayDates[activeDay],false,language)} ${text('예상 경비 총합','estimated budget total')}`}><div><span>{formatTripDate(dayDates[activeDay],false,language)} {text('예상 경비 총합','estimated budget total')}</span><small>{text('입력한 장소 비용 기준','Based on entered place costs')}</small></div><strong><span><em>{text('개인별','Per person')}</em><Budget value={dayCostSummary.personal} language={language} currency={currency}/></span><span><em>{text('총 비용','Total')}</em><Budget value={dayCostSummary.total} language={language} currency={currency}/></span></strong></div>
         {tripSettings.mapProvider==='naver'&&<FuelEstimate distanceKmValue={routeDistanceTotalKm} fuelEfficiency={tripSettings.fuelEfficiency} fuelPrice={tripSettings.fuelPrice} text={text} language={language}/>}
         <div className="planner-add-actions"><Button variant="outline" className="wide-add" onClick={()=>setAddOpen(true)}><Plus/>{text('이 날짜에 장소 추가','Add a place to this day')}</Button><Button variant="ghost" className="custom-add-button" onClick={openCustomPin}><MapPin/>{text('지도에 임의 핀 추가','Add a custom map pin')}</Button></div>
       </aside>

@@ -1,5 +1,6 @@
 'use client';
 
+import { Landscape, Flight, celebrate } from '@/components/diary-motion';
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import Link from 'next/link';
@@ -171,7 +172,7 @@ export default function HomePage() {
   const logoutAdmin = async () => { await fetch('/api/admin/session',{method:'DELETE'}).catch(()=>{});setAdminAuthenticated(false); };
 
   return <main className={`home-landing season-${season.key} ${themeStyle}-theme`}>
-    <div className="home-season-wash" aria-hidden="true" />
+    <Landscape enabled={effectsEnabled}/>
     {effectsEnabled && <SeasonalEffect season={season.key} />}
     <header className="landing-topbar">
       <Link className="landing-brand" href="/"><span className="landing-brand-mark"><MapPin /></span><span>{text('여행을 떠나요', 'Let’s Travel')}<span className="brand-note">♬</span></span></Link>
@@ -218,12 +219,12 @@ export default function HomePage() {
 
     <section className="landing-hero">
       <div className="landing-kicker"><span className="kicker-dot" />{language === 'en' ? `${seasonLabel} travel notes` : `${seasonLabel}의 여행 노트`}</div>
-      <h1>{text('여행을 떠나요', 'Let’s Travel')}<span className="hero-note">♬</span></h1>
+      <h1>{text('여행을 떠나요', 'Let’s Travel')}<span className="hero-note" data-motion={effectsEnabled}>♬</span></h1>
       <p className="landing-lede">{seasonMessage}<br /><span>{text('오늘의 마음이 가는 곳으로.', 'Go where your heart feels like going today.')}</span></p>
       <div className="departure-question"><span>{text('어디로 떠나시나요?', 'Where are you headed?')}</span><small>{text('여행의 첫 장면을 골라보세요', 'Choose the first scene of your trip.')}</small></div>
       <div className="departure-choices">
-        <Link className="departure-card domestic-card" href="/plan/new?mode=domestic"><span className="departure-icon"><Compass /></span><span className="departure-copy"><strong>{text('국내로!', 'Around Korea!')}</strong><small>{text('가까운 곳부터 오늘을 채워요', 'Map out your next Korean adventure.')}</small></span><ArrowRight className="departure-arrow" /><span className="sparkle-burst" aria-hidden="true">✦　✿　✧　❀　✦　❋</span></Link>
-        <Link className="departure-card overseas-card" href="/plan/new?mode=overseas"><span className="departure-icon"><Plane /></span><span className="departure-copy"><strong>{text('해외로!', 'Explore the world!')}</strong><small>{text('여권 챙기고 세계지도로 출발', 'Plan your next adventure anywhere.')}</small></span><ArrowRight className="departure-arrow" /><span className="plane-trail" aria-hidden="true">·　·　·　✈</span></Link>
+        <Link className="departure-card domestic-card" onMouseEnter={e=>{if(effectsEnabled)celebrate(e.currentTarget)}} href="/plan/new?mode=domestic"><span className="departure-icon"><Compass /></span><span className="departure-copy"><strong>{text('국내로!', 'Around Korea!')}</strong><small>{text('가까운 곳부터 오늘을 채워요', 'Map out your next Korean adventure.')}</small></span><ArrowRight className="departure-arrow" /></Link>
+        <Link className="departure-card overseas-card" href="/plan/new?mode=overseas"><span className="departure-icon"><Plane /></span><span className="departure-copy"><strong>{text('해외로!', 'Explore the world!')}</strong><small>{text('여권 챙기고 세계지도로 출발', 'Plan your next adventure anywhere.')}</small></span><ArrowRight className="departure-arrow" />{effectsEnabled&&<Flight/>}</Link>
         <Link className="match-link" href="/groups">
           <span className="match-copy">
             <strong>{text('근데 우리 언제 감?', 'So… when are we going?')}</strong>

@@ -1004,3 +1004,121 @@
     font-size: 10px;
   }
 }
+
+/* Trip tickets and calendar feedback */
+.mg-person-info {
+  position: relative;
+  padding-left: 34px;
+  min-height: 28px;
+  align-content: center;
+}
+.diary-avatar {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #314948;
+  font: 600 13px system-ui;
+}
+.mg-idea {
+  position: relative;
+  border-left: 5px solid #d6ae79;
+  background: #fffcf6;
+  box-shadow: var(--diary-shadow);
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.mg-idea.booked {
+  border-left-color: #469672;
+  background: #f3faf6;
+}
+.mg-idea .mg-select em,
+.diary-countdown {
+  border-left: 1px dashed #9cb9a9;
+  padding-left: 9px;
+  border-radius: 0;
+}
+.diary-countdown {
+  white-space: nowrap;
+  font: 700 13px system-ui;
+  color: #23644e;
+  margin-left: auto;
+  padding-block: 7px;
+}
+.mg-confirmed-summary small {
+  display: inline-block;
+  color: #23644e;
+  border: 1px solid #89ba9e;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.mg-calendar .mg-dates [aria-current='date'] .mg-day-number {
+  box-shadow: 0 0 0 3px #69bd9430;
+  background: #26644f;
+  color: white;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  min-width: 23px;
+  min-height: 23px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mg-calendar .mg-dates button {
+    transition:
+      background-color 0.25s,
+      box-shadow 0.2s;
+  }
+  .mg-dates.slide-next {
+    animation: turn-month 0.26s ease-out;
+    --shift: 22px;
+  }
+  .mg-dates.slide-prev {
+    animation: turn-month 0.26s ease-out;
+    --shift: -22px;
+  }
+  .mg-dates button[aria-pressed='true']:focus {
+    background-image: radial-gradient(circle, #91d6b04f, transparent 68%);
+    background-position: center;
+    background-repeat: no-repeat;
+    animation: date-wash 0.38s ease-out forwards;
+  }
+  .stamped .mg-confirmed-summary small {
+    animation: ticket-stamp 0.48s ease-out;
+  }
+}
+@keyframes turn-month {
+  from {
+    opacity: 0.4;
+    translate: var(--shift) 0;
+  }
+}
+@keyframes date-wash {
+  from {
+    background-size: 0 0;
+  }
+  to {
+    background-size: 220% 220%;
+  }
+}
+@keyframes ticket-stamp {
+  0% {
+    opacity: 0;
+    scale: 1.6;
+    rotate: -12deg;
+  }
+  55% {
+    opacity: 1;
+    scale: 0.91;
+    rotate: -4deg;
+  }
+  75% {
+    scale: 1.05;
+  }
+}

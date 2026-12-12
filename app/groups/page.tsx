@@ -45,6 +45,7 @@ import {
   type CalendarData,
 } from '@/lib/korean-holidays';
 import './groups.css';
+import { celebrate, WhaleLoader } from '@/components/diary-motion';
 
 type Entry = { id: string; name: string };
 type Result = {
@@ -375,7 +376,10 @@ export default function GroupsPage() {
           notice && <output className="mg-note">{notice}</output>
         )}
         {active === null || (active && !group && !locked && !message) ? (
-          <output>{t('달력을 펼치는 중…', 'Opening calendar…')}</output>
+          <output>
+            <WhaleLoader />
+            {t('달력을 펼치는 중…', 'Opening calendar…')}
+          </output>
         ) : !active ? (
           <div className="mg-index">
             <section>
@@ -853,7 +857,10 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
     }
     setStart(startDay);
   }
+  const [direction, setDirection] = useState(0);
+  const [stamped, setStamped] = useState('');
   function change(offset: number) {
+    setDirection(offset);
     setMonth(monthPlus(month, offset));
     setDropError('');
     setRange(undefined);
@@ -903,6 +910,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
           className="mg-btn"
           disabled={busy}
           onClick={() => {
+            setDirection(-1);
             setMonth(first);
             setInspected(today);
             setRange(undefined);
@@ -942,7 +950,13 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
           </>
         )}
       </div>
-      <div className="mg-dates">
+      <div
+        key={month}
+        className={
+          'mg-dates ' +
+          (direction > 0 ? 'slide-next' : direction < 0 ? 'slide-prev' : '')
+        }
+      >
         {(en
           ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
           : Array.from('일월화수목금토')
@@ -1264,6 +1278,21 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
         {group.members.map((m) => (
           <div key={m.id} className="mg-person">
             <div className="mg-person-info">
+              <i
+                className="diary-avatar"
+                aria-hidden="true"
+                style={{
+                  backgroundColor: [
+                    '#f9e3d1',
+                    '#e1e8ff',
+                    '#d2efe6',
+                    '#f7dae4',
+                    '#ebe2fc',
+                  ][parseInt(m.id.slice(-4), 16) % 5],
+                }}
+              >
+                {Array.from(m.name)[0]}
+              </i>
               <strong>
                 {m.name}
                 {m.id === me?.id && t(' (나)', ' (me)')}
@@ -1448,7 +1477,12 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
               .sort((a, b) => Number(!!a.start) - Number(!!b.start))
               .map((i) => (
                 <div
-                  className={'mg-idea ' + (idea === i ? 'active' : '')}
+                  className={
+                    'mg-idea ' +
+                    (idea === i ? 'active' : '') +
+                    (i.start ? ' booked' : '') +
+                    (stamped === i.id ? ' stamped' : '')
+                  }
                   key={i.id}
                   draggable={!i.start && !i.planId && !busy}
                   onDragStart={(e) => {
@@ -1477,6 +1511,19 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                           <strong>{i.title}</strong>
                           <small>{t('날짜 확정됨', 'Dates confirmed')}</small>
                         </span>
+                        <b className="diary-countdown">
+                          {i.start === today
+                            ? 'D-Day'
+                            : i.start > today
+                              ? 'D-' +
+                                Math.round(
+                                  (Date.parse(i.start) - Date.parse(today)) /
+                                    86400000,
+                                )
+                              : datePlus(i.start, i.nights) >= today
+                                ? t('여행 중', 'On trip')
+                                : t('다녀옴', 'Past')}
+                        </b>
                         {expandedTrip === i.id ? (
                           <ChevronDown />
                         ) : (
@@ -1694,8 +1741,37 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                                 idea: idea.id,
                                 start,
                               })
-                            )
+                            ) {
                               setStart('');
+                              setStamped(idea.id);
+                              requestAnimationFrame(() => {
+                                const badge =
+                                  document.querySelector<HTMLElement>(
+                                    '.stamped .diary-countdown',
+                                  );
+                                if (
+                                  badge &&
+                                  badge.getBoundingClientRect().top <
+                                    innerHeight &&
+                                  badge.getBoundingClientRect().bottom > 0
+                                )
+                                  celebrate(badge);
+                                else {
+                                  const notice =
+                                    document.querySelector<HTMLElement>(
+                                      '.mg-note',
+                                    );
+                                  if (notice) celebrate(notice);
+                                }
+                              });
+                              window.setTimeout(
+                                () =>
+                                  setStamped((current) =>
+                                    current === idea.id ? '' : current,
+                                  ),
+                                1100,
+                              );
+                            }
                           }}
                         >
                           {t('날짜 확정', 'Confirm dates')}

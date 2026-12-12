@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './diary.css';
 
 export const metadata: Metadata = {
   title: '여행을 떠나요',

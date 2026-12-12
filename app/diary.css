@@ -1,0 +1,480 @@
+/* The diary's shared paper, ink and controls */
+:root {
+  --diary-shadow: 0 4px 16px #183c3010, 0 1px 3px #183c3009;
+  --diary-type: system-ui, sans-serif;
+}
+body :is(button, a) svg.lucide {
+  stroke-width: 1.75;
+}
+body
+  :is(
+    input[type='number'],
+    input[type='date'],
+    input[inputmode='numeric'],
+    input[inputmode='decimal'],
+    .diary-money,
+    .stop-time > span:first-of-type,
+    .mg-day-number
+  ) {
+  font-family: var(--diary-type) !important;
+  font-variant-numeric: tabular-nums;
+}
+:is(.stop-card, .library-card, .mg-card) {
+  box-shadow: var(--diary-shadow);
+  border-radius: 16px;
+}
+@media (pointer: coarse) {
+  :where(a, button) {
+    -webkit-tap-highlight-color: #52ac8429;
+    touch-action: manipulation;
+  }
+  :is(
+    .landing-nav-link,
+    .departure-card,
+    .mg-icon,
+    .library-favorite-button,
+    .stop-actions button
+  ):active {
+    scale: 0.96;
+  }
+}
+.home-landing {
+  --paper: #eef7ff;
+  --ink: #1a4059;
+}
+.home-landing.season-spring {
+  --paper: #fff4f7;
+  --ink: #63354a;
+}
+.home-landing.season-autumn {
+  --paper: #fff1d5;
+  --ink: #633321;
+}
+.home-landing.season-summer {
+  --paper: #eafff9;
+  --ink: #104b59;
+}
+.home-landing .landing-nav {
+  gap: 7px;
+}
+.landing-nav :is(.landing-nav-link, .theme-button),
+.home-landing .domestic-card {
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  color: var(--ink);
+  border: 1px solid #ffffff8c;
+  box-shadow: var(--diary-shadow);
+  backdrop-filter: blur(9px);
+}
+.landing-nav :is(.landing-nav-link, .theme-button) {
+  height: 39px;
+  border-radius: 13px;
+  font-size: 12px;
+  justify-content: center;
+}
+.landing-nav :is(.landing-nav-link, .theme-button) svg {
+  width: 16px;
+  height: 16px;
+}
+.landing-nav :is(.landing-nav-link, .theme-button):hover,
+.home-landing .domestic-card:hover {
+  background: var(--paper);
+}
+.home-landing :is(.overseas-card, .match-link) {
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
+  backdrop-filter: blur(9px);
+  border: 1px solid #ffffff42;
+  color: white;
+}
+.home-landing :is(.overseas-card, .match-link):hover {
+  background: var(--ink);
+}
+@media (max-width: 600px) {
+  .home-landing .landing-nav {
+    gap: 4px;
+  }
+  .landing-nav :is(.landing-nav-link, .theme-button) {
+    height: 34px;
+    padding: 0 8px;
+    border-radius: 11px;
+  }
+}
+.diary-flight {
+  position: absolute;
+  bottom: 6px;
+  left: -32px;
+  color: #fff9d5;
+  pointer-events: none;
+}
+.diary-flight svg {
+  transform: rotate(45deg);
+  width: 18px;
+  height: 18px;
+}
+.diary-flight:before {
+  content: '';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 66px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #fffa);
+  border-radius: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @media (pointer: fine) {
+    .home-landing .home-season-wash {
+      inset: -10px;
+      transition: translate 0.65s ease-out;
+    }
+  }
+  .hero-note[data-motion='true'] {
+    display: inline-block;
+    animation: note-skip 8s infinite;
+  }
+  .overseas-card:is(:hover, :focus-visible) .diary-flight {
+    animation: coast 2.8s ease-in-out forwards;
+  }
+}
+@keyframes coast {
+  0% {
+    left: -32px;
+  }
+  45% {
+    translate: 0 5px;
+  }
+  100% {
+    left: 110%;
+    translate: 0 -13px;
+    rotate: -12deg;
+  }
+}
+@keyframes note-skip {
+  0%,
+  79%,
+  89%,
+  96%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  84% {
+    translate: 0 -0.16em;
+    rotate: 9deg;
+  }
+  92% {
+    translate: 0 -0.06em;
+    rotate: -5deg;
+  }
+}
+
+/* Route and day tabs */
+.day-switch,
+.stop-list {
+  position: relative;
+}
+.day-switch button {
+  position: relative;
+  isolation: isolate;
+}
+.day-switch button[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
+}
+.day-glider {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: white;
+  box-shadow: var(--diary-shadow);
+  z-index: -1;
+  pointer-events: none;
+}
+.stop-list .stop-card {
+  border-color: #213e3214;
+  padding-block: 10px;
+  transition:
+    box-shadow 0.2s,
+    transform 0.2s,
+    border-color 0.2s;
+}
+.stop-list .stop-card:hover {
+  border-color: #badac6;
+  box-shadow: 0 5px 18px #213e3217;
+}
+.stop-list .stop-card.is-dragging {
+  opacity: 0.88;
+  transform: translateY(-3px) scale(1.012) rotate(-0.7deg);
+  box-shadow: 0 12px 24px #13352622;
+}
+.stop-list .stop-card.is-drag-over {
+  transform: translateY(6px);
+}
+.stop-list .distance-chip {
+  height: 30px;
+  font: 500 11px var(--diary-type);
+  color: #577467;
+}
+.stop-list .distance-chip span {
+  margin-left: 8px;
+  background: none;
+  position: relative;
+  height: 100%;
+  border-left: 2px dotted #9cbeaf;
+}
+.distance-chip span:before,
+.distance-chip span:after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #86ae9e;
+}
+.distance-chip span:after {
+  bottom: 0;
+}
+.stop-time .stop-category {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 7px;
+  color: #436454;
+  background: #ebf4ef;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.stop-time .stop-category svg {
+  width: 12px;
+  height: 12px;
+}
+.stop-card .stop-cost {
+  border-top: none;
+  padding-top: 2px;
+}
+.stop-card .stop-cost input {
+  border-color: transparent;
+  background: #f5f8f6;
+}
+.stop-card .stop-cost input:focus {
+  border-color: #399368;
+}
+.diary-money {
+  font-weight: inherit;
+}
+.diary-whale {
+  display: inline-block;
+  width: 64px;
+  height: 44px;
+  background: url('/whale/whale-hungry-cutout.png') center/contain no-repeat;
+  vertical-align: middle;
+}
+body
+  :is(
+    .save-feedback.is-success,
+    .library-notice.is-success,
+    .match-page .mg-note:not(.warning)
+  ) {
+  display: flex;
+  align-items: center;
+  position: fixed;
+  inset: auto auto max(24px, env(safe-area-inset-bottom)) 50%;
+  transform: translateX(-50%);
+  z-index: 1050;
+  margin: 0;
+  width: max-content;
+  max-width: 90vw;
+  min-height: 38px;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 16px;
+  background: #173f35;
+  color: white;
+  box-shadow: 0 6px 20px #12251f33;
+  font-size: 13px;
+  white-space: normal;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pin-arrival {
+    animation: land-pin 0.46s ease-out;
+  }
+  .diary-whale {
+    animation: whale-bob 1.25s ease-in-out infinite alternate;
+  }
+  body
+    :is(
+      .save-feedback.is-success,
+      .library-notice.is-success,
+      .match-page .mg-note:not(.warning)
+    ) {
+    animation: toast-rise 0.22s ease-out;
+  }
+  body [data-slot='dialog-content'] {
+    animation: none;
+    transition:
+      opacity 0.18s ease,
+      scale 0.2s ease;
+  }
+  body
+    [data-slot='dialog-content']:is(
+      [data-starting-style],
+      [data-ending-style]
+    ) {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes toast-rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes whale-bob {
+  to {
+    translate: 0 -5px;
+    rotate: 4deg;
+  }
+}
+@keyframes land-pin {
+  0% {
+    translate: 0 -28px;
+    opacity: 0;
+  }
+  58%,
+  100% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  76% {
+    translate: 0 -5px;
+  }
+}
+
+/* Postcard shelf */
+.library-device-lists:has(.diary-recent) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.diary-recent {
+  min-width: 0;
+}
+.diary-recent .library-device-items {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  padding-bottom: 4px;
+}
+.diary-recent .library-device-items a {
+  flex: 0 0 min(245px, 90%);
+  min-width: 0;
+  scroll-snap-align: start;
+  background: #f6f9f7;
+  border-radius: 12px;
+}
+.diary-recent .library-device-items a > span {
+  flex: 1;
+}
+.diary-recent .library-device-items svg.trip-landscape {
+  width: 64px;
+  height: 46px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.library-card:has(.diary-cover) {
+  padding: 0;
+  overflow: hidden;
+}
+.library-card:has(.diary-cover) .library-card-link {
+  padding: 0 16px 16px;
+}
+.library-card-link .diary-cover {
+  position: relative;
+  margin: 0 -16px 13px;
+}
+.diary-cover svg.trip-landscape {
+  display: block;
+  width: 100%;
+  height: 96px;
+}
+.diary-cover span {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  background: #f5f8f9ee;
+  color: #415761;
+  border-radius: 20px;
+  font: 600 11px var(--diary-type);
+  padding: 5px 10px;
+}
+.diary-cover .upcoming {
+  background: #f1fff6;
+  color: #215942;
+}
+.diary-cover .now {
+  background: #fff6dc;
+  color: #904a14;
+}
+.library-card:has(.diary-cover) .library-favorite-button {
+  top: 10px;
+  bottom: auto;
+  border-radius: 50%;
+  border: none;
+  box-shadow: var(--diary-shadow);
+}
+.library-card:has(.diary-cover) .library-card-top {
+  padding-right: 0;
+}
+.library-card:has(.diary-cover) p {
+  font: 12px var(--diary-type);
+  flex-wrap: wrap;
+  color: #486052;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .library-favorite-button.is-favorite svg {
+    animation: star-pop 0.38s ease-out;
+  }
+}
+@keyframes star-pop {
+  45% {
+    scale: 1.45;
+    rotate: 15deg;
+  }
+  75% {
+    scale: 0.96;
+    rotate: -5deg;
+  }
+}
+
+.home-landing .departure-card .departure-copy small {
+  opacity: 0.94;
+  color: inherit;
+}
+.home-landing:not(.season-autumn) :is(.departure-question, .landing-lede) {
+  text-shadow:
+    0 1px 4px #fffe,
+    0 0 16px #fff;
+}
+.admin-library-card:has(.diary-cover) .admin-card-link {
+  padding: 0 16px 12px;
+}
+.admin-card-link .diary-cover {
+  position: relative;
+  margin: 0 -16px 12px;
+}
+.admin-library-card:has(.diary-cover) .library-card-bottom {
+  margin-inline: 12px;
+  padding-block: 12px;
+  flex-wrap: wrap;
+}
+.admin-library-card:has(.diary-cover) .library-card-check {
+  box-shadow: 0 0 0 4px #fff;
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stop-list .stop-card {
+    transition: none;
+  }
+}
