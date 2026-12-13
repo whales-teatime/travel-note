@@ -1008,22 +1008,86 @@
 /* Trip tickets and calendar feedback */
 .mg-person-info {
   position: relative;
-  padding-left: 34px;
-  min-height: 28px;
+  padding-left: 43px;
+  min-height: 38px;
   align-content: center;
 }
-.diary-avatar {
+.match-page .mg-person-info > svg.mg-animal {
   position: absolute;
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+}
+.mg-person strong {
+  overflow-wrap: anywhere;
+}
+.mg-person .mg-text {
+  flex: none;
+}
+.mg-animals {
+  margin: auto;
+  width: min(460px, 94vw);
+  max-height: 86dvh;
+  overscroll-behavior: contain;
+  border: 0;
+  padding: 16px;
+  border-radius: 22px;
+  color: #244a40;
+  background: white;
+  box-shadow: 0 14px 50px #16392830;
+}
+.mg-animals::backdrop {
+  background: #16382f55;
+  backdrop-filter: blur(3px);
+}
+.mg-animal-grid {
+  margin-top: 10px;
   display: grid;
-  place-items: center;
-  color: #314948;
-  font: 600 13px system-ui;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.match-page .mg-animal-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 0;
+  position: relative;
+  font: 500 11px system-ui;
+  border: 1px solid transparent;
+  border-radius: 14px;
+}
+.mg-animal-grid button:hover {
+  background: #f3f8f6;
+}
+.match-page .mg-animal-grid button[aria-pressed='true'] {
+  border-color: #439672;
+  background: #e5f6ee;
+}
+.match-page .mg-animal-grid svg.mg-animal {
+  width: 46px;
+  height: 46px;
+  transition: transform 0.18s;
+}
+.mg-animal-grid button:hover svg {
+  transform: rotate(-7deg);
+}
+.mg-animal-grid small {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-radius: 8px;
+  padding: 1px 4px;
+  background: #375a50;
+  color: white;
+  font-size: 9px;
+}
+@media (max-width: 440px) {
+  .mg-animal-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .mg-idea {
   position: relative;

@@ -23,7 +23,7 @@ import {
 import { useLanguage, tr } from '@/lib/i18n';
 import { readJsonResponse } from '@/lib/client-json';
 import {
-  canConfirmDates,
+  canManageTrips,
   canStart,
   confirmedTripOn,
   tripDateStatus,
@@ -44,6 +44,7 @@ import {
   refreshCalendar,
   type CalendarData,
 } from '@/lib/korean-holidays';
+import { Animal, AnimalPicker } from './animals';
 import './groups.css';
 import { celebrate, WhaleLoader } from '@/components/diary-motion';
 
@@ -225,6 +226,8 @@ export default function GroupsPage() {
       ) {
         setNotice(t('비밀번호 설정을 저장했어요.', 'Password settings saved.'));
       }
+      if (data.action === 'avatar')
+        setNotice(t('캐릭터를 바꿨어요.', 'Avatar updated.'));
       if (data.action === 'confirm')
         setNotice(t('여행 날짜를 확정했어요.', 'Trip dates confirmed.'));
       if (data.action === 'set-confirm-permission') {
@@ -233,12 +236,12 @@ export default function GroupsPage() {
           setNotice(
             member.canConfirmDates
               ? t(
-                  `${member.name} 님에게 날짜 확정 권한을 줬어요.`,
-                  `${member.name} can now confirm dates.`,
+                  `${member.name} 님에게 여행 조정 권한을 줬어요.`,
+                  `${member.name} can now manage trips.`,
                 )
               : t(
-                  `${member.name} 님의 날짜 확정 권한을 회수했어요.`,
-                  `${member.name} can no longer confirm dates.`,
+                  `${member.name} 님의 여행 조정 권한을 회수했어요.`,
+                  `${member.name} can no longer manage trips.`,
                 ),
           );
       }
@@ -715,6 +718,8 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   const [inspected, setInspected] = useState('');
   const me = group.members.find((m) => m.id === group.me);
   const owner = group.owner === me?.id;
+  const manager = canManageTrips(group.owner, me);
+  const [choosing, setChoosing] = useState(false);
   const dates = monthDates(month);
   const idea =
     selected === null
@@ -1280,24 +1285,22 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
             {t('새로고침', 'Refresh')}
           </button>
         </div>
+        {me && choosing && (
+          <AnimalPicker
+            members={group.members}
+            me={me}
+            busy={busy}
+            t={t}
+            close={() => setChoosing(false)}
+            select={async (avatar) => {
+              if (await send({ action: 'avatar', avatar })) setChoosing(false);
+            }}
+          />
+        )}
         {group.members.map((m) => (
           <div key={m.id} className="mg-person">
             <div className="mg-person-info">
-              <i
-                className="diary-avatar"
-                aria-hidden="true"
-                style={{
-                  backgroundColor: [
-                    '#f9e3d1',
-                    '#e1e8ff',
-                    '#d2efe6',
-                    '#f7dae4',
-                    '#ebe2fc',
-                  ][parseInt(m.id.slice(-4), 16) % 5],
-                }}
-              >
-                {Array.from(m.name)[0]}
-              </i>
+              <Animal index={m.avatar ?? 0} />
               <strong>
                 {m.name}
                 {m.id === me?.id && t(' (나)', ' (me)')}
@@ -1306,7 +1309,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                 ) : (
                   !owner &&
                   m.canConfirmDates && (
-                    <em>{t('날짜 확정 가능', 'Can confirm dates')}</em>
+                    <em>{t('여행 조정', 'Trip coordinator')}</em>
                   )
                 )}
               </strong>
@@ -1322,14 +1325,25 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                       t('일', '')}
               </span>
             </div>
+            {m === me && (
+              <button
+                type="button"
+                className="mg-text"
+                aria-expanded={choosing}
+                onClick={() => setChoosing(!choosing)}
+              >
+                <Pencil />
+                {t('캐릭터 변경', 'Change avatar')}
+              </button>
+            )}
             {owner && m !== me && (
               <button
                 type="button"
                 role="switch"
                 className="mg-confirm-permission"
                 aria-label={t(
-                  `${m.name} 님의 날짜 확정 권한`,
-                  `Allow ${m.name} to confirm dates`,
+                  `${m.name} 님의 여행 조정 권한`,
+                  `Allow ${m.name} to manage trips`,
                 )}
                 aria-checked={!!m.canConfirmDates}
                 disabled={busy}
@@ -1341,7 +1355,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                   })
                 }
               >
-                {t('날짜 확정 권한', 'Confirm dates')}
+                {t('여행 조정 권한', 'Manage trips')}
               </button>
             )}
             {owner && m !== me && (
@@ -1549,7 +1563,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                               <ArrowRight />
                             </a>
                           ) : (
-                            owner && (
+                            manager && (
                               <div className="mg-confirmed-actions">
                                 <button
                                   className="mg-btn solid"
@@ -1594,7 +1608,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                               </div>
                             )
                           )}
-                          {owner && building === i.id && !i.planId && (
+                          {manager && building === i.id && !i.planId && (
                             <ConfirmForm
                               key={i.id}
                               idea={i}
@@ -1625,7 +1639,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                         </span>
                         <em>{duration(i.nights, t)}</em>
                       </button>
-                      {(owner || i.author === me?.id) && (
+                      {(manager || i.author === me?.id) && (
                         <>
                           <button
                             className="mg-icon"
@@ -1735,7 +1749,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                             : ''}
                         </strong>
                       </div>
-                      {canConfirmDates(group.owner, me) ? (
+                      {manager ? (
                         <button
                           className="mg-btn solid"
                           disabled={busy}
@@ -1784,8 +1798,8 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                       ) : (
                         <small>
                           {t(
-                            '모임장에게 날짜 확정 권한을 요청하세요.',
-                            'Ask the host for permission to confirm dates.',
+                            '모임장에게 여행 조정 권한을 요청하세요.',
+                            'Ask the host for permission to manage trips.',
                           )}
                         </small>
                       )}
@@ -1982,8 +1996,8 @@ function ConfirmForm({
       </label>
       <small>
         {t(
-          '여행 이름·여행지·날짜·인원은 공개 목록에 올라가요. 비밀번호를 비우면 누구나 볼 수 있어요. 편집은 모임장만 가능해요.',
-          'The public list shows the title, destination, dates and group size. Without a password anyone can view the plan. Only the host can edit initially.',
+          '여행 이름·여행지·날짜·인원은 공개 목록에 올라가요. 비밀번호를 비우면 누구나 볼 수 있어요. 처음에는 세부 계획을 만든 기기에서만 편집할 수 있어요.',
+          'The public list shows the title, destination, dates and group size. Without a password anyone can view the plan. Initially, only the device that creates the plan can edit it.',
         )}
       </small>
       <button

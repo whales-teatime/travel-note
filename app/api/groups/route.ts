@@ -10,7 +10,9 @@ import {
   sha256,
 } from '@/lib/plan-store';
 import {
-  canConfirmDates,
+  canManageTrips,
+  assignAvatars,
+  avatarCount,
   canStart,
   MAX_BUSY_DAYS,
   type AvailabilityChange,
@@ -235,6 +237,7 @@ export async function POST(request: Request) {
       members: [{ id: owner, name, months: {} }],
       ideas: [],
     };
+    assignAvatars(state.members);
     if (groupPassword)
       state.password = await makePassword(groupPassword, state.id + ':group');
     const locked = state.password ? 1 : 0;
@@ -269,7 +272,9 @@ export async function POST(request: Request) {
     const saved = state.keys[member.id];
     return Array.isArray(saved) ? saved.includes(key) : saved === key;
   });
+  assignAvatars(state.members);
   const owner = me?.id === state.owner;
+  const manager = canManageTrips(state.owner, me);
   const invited = id === row.id || body.invite === row.id;
 
   const today = koreaToday();
@@ -341,18 +346,16 @@ export async function POST(request: Request) {
   if (['join', 'login'].includes(String(action))) {
     if (!readable) return fail('group-password', 401);
   } else if (!me) return fail('denied', 403);
-  if (action === 'confirm' && !canConfirmDates(state.owner, me))
+  if (
+    ['confirm', 'unconfirm', 'build-plan'].includes(String(action)) &&
+    !manager
+  )
     return fail('denied', 403);
   if (
     !owner &&
-    [
-      'set-confirm-permission',
-      'build-plan',
-      'unconfirm',
-      'kick',
-      'delete',
-      'group-password',
-    ].includes(String(action))
+    ['set-confirm-permission', 'kick', 'delete', 'group-password'].includes(
+      String(action),
+    )
   )
     return fail('denied', 403);
   if (
@@ -366,6 +369,7 @@ export async function POST(request: Request) {
       'kick',
       'group-password',
       'profile-password',
+      'avatar',
     ].includes(String(action)) &&
     row.revision !== body.revision
   )
@@ -427,6 +431,17 @@ export async function POST(request: Request) {
       state.id + ':' + viewer,
     );
     state.members.push({ id: viewer, name, months: {} });
+    assignAvatars(state.members);
+  } else if (action === 'avatar' && me) {
+    const avatar = body.avatar;
+    if (
+      typeof avatar !== 'number' ||
+      !Number.isInteger(avatar) ||
+      avatar < 0 ||
+      avatar >= avatarCount
+    )
+      return fail('invalid');
+    me.avatar = avatar;
   } else if (action === 'availability' && me) {
     const changes = body.changes as AvailabilityChange[] | undefined;
     if (
@@ -557,7 +572,7 @@ export async function POST(request: Request) {
         !idea ||
         idea.start ||
         idea.planId ||
-        (!owner && idea.author !== me.id)
+        (!manager && idea.author !== me.id)
       )
         return fail('denied', 403);
       idea.title = title;
@@ -581,7 +596,7 @@ export async function POST(request: Request) {
     if (
       action === 'remove' &&
       !idea.start &&
-      (owner || me?.id === idea.author)
+      (manager || me?.id === idea.author)
     ) {
       state.ideas = state.ideas.filter((item) => item !== idea);
     } else if (action === 'confirm') {
@@ -593,10 +608,10 @@ export async function POST(request: Request) {
       )
         return fail('dates');
       idea.start = start;
-    } else if (action === 'unconfirm' && owner) {
+    } else if (action === 'unconfirm' && manager) {
       if (!idea.start) return conflict();
       delete idea.start;
-    } else if (action === 'build-plan' && owner) {
+    } else if (action === 'build-plan' && manager) {
       const start = idea.start;
       if (!start) return conflict();
       const { mode } = body;

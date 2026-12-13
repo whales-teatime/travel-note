@@ -180,7 +180,18 @@ await test('membership keys are private and blocked dates belong to their author
  assert.equal((await groupCall(hostKey,'kick',{id,revision:fresh.group.revision,member:g.me})).status,200);
  assert.equal((await groupCall(guestKey,'idea',{id,title:'test',nights:1})).status,403);
 });
-await test('only hosts grant and revoke date confirmation per member without delegating other powers',async()=>{
+await test('avatars persist per member, validate ids and keep other profiles unchanged',async()=>{
+ const {id,owner,revision,members}=await pair();
+ assert.notEqual(members[0].avatar,members[1].avatar);
+ for(const avatar of [24,-1,2.5,'3'])assert.equal((await groupCall(guestKey,'avatar',{id,revision,avatar})).status,400);
+ const avatar=(members[1].avatar+1)%24;
+ assert.equal((await groupCall(guestKey,'avatar',{id,avatar,revision,member:owner})).status,200);
+ assert.equal((await groupCall(guestKey,'avatar',{id,avatar,revision})).status,409);
+ const saved=(await groupCall(hostKey,'read',{id})).group.members;
+ assert.equal(saved[0].avatar,members[0].avatar);
+ assert.equal(saved[1].avatar,avatar);
+});
+await test('hosts grant and revoke trip coordination without delegating group administration',async()=>{
  const {id,invite,me:member,owner}=await pair();
  const other=store.randomHex();
  const joined=await groupCall(other,'join',{id:invite,name:'Other',profilePassword:'test-other',canConfirmDates:true});
@@ -201,9 +212,19 @@ await test('only hosts grant and revoke date confirmation per member without del
  assert.equal(confirmed.status,200);
  const second={id,idea:b.group.ideas[0].id,start:days[1],revision:confirmed.group.revision};
  assert.equal((await groupCall(guestKey,'confirm',second)).status,400);
- for(const action of ['unconfirm','build-plan','kick','delete'])
+ for(const action of ['group-password','kick','delete'])
   assert.equal((await groupCall(guestKey,action,{...first,revision:second.revision})).status,403);
- const revoked=await groupCall(hostKey,permission,{...grant,enabled:false,revision:second.revision});
+ const released=await groupCall(guestKey,'unconfirm',{...first,revision:second.revision});
+ assert.equal(released.status,200);
+ const edited=await groupCall(guestKey,'edit',{...first,title:'Rescheduled',nights:1,revision:released.group.revision});
+ assert.equal(edited.status,200);
+ const again=await groupCall(guestKey,'confirm',{...first,revision:edited.group.revision});
+ const built=await groupCall(guestKey,'build-plan',{...first,revision:again.group.revision,mode:'osm',destination:'Tokyo'});
+ assert.ok(built.editToken);
+ const extra=await groupCall(hostKey,'idea',{id,title:'Extra',nights:1});
+ const removed=await groupCall(guestKey,'remove',{id,idea:extra.group.ideas[0].id,revision:extra.group.revision});
+ assert.equal(removed.status,200);
+ const revoked=await groupCall(hostKey,permission,{...grant,enabled:false,revision:removed.group.revision});
  assert.equal(revoked.status,200);
  assert.equal(revoked.group.ideas.find(i=>i.id===first.idea).start,days[0]);
  const fresh={...second,start:days[3],revision:revoked.group.revision};

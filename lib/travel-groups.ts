@@ -1,13 +1,34 @@
 export type Member = {
   id: string;
   name: string;
+  // Keep the original storage field so existing grants carry over.
   canConfirmDates?: boolean;
+  avatar?: number;
   // Only recorded busy days restrict availability.
   months: Record<string, string[]>;
   reasons?: Record<string, string>;
 };
-export function canConfirmDates(ownerId: string, member?: Member) {
+export function canManageTrips(ownerId: string, member?: Member) {
   return member?.id === ownerId || member?.canConfirmDates === true;
+}
+export const avatarCount = 24;
+// Legacy groups get the same assignments on each read until their next write.
+export function assignAvatars(members: Member[]) {
+  const counts = Array<number>(avatarCount).fill(0);
+  for (const member of members) {
+    const id = member.avatar;
+    if (id !== undefined && Number.isInteger(id) && id >= 0 && id < avatarCount)
+      counts[id]++;
+    else delete member.avatar;
+  }
+  for (const member of members) {
+    if (member.avatar !== undefined) continue;
+    let id = (parseInt(member.id.slice(-6), 16) || 0) % avatarCount;
+    const min = Math.min(...counts);
+    while (counts[id] !== min) id = (id + 1) % avatarCount;
+    member.avatar = id;
+    counts[id]++;
+  }
 }
 export type Idea = {
   id: string;
