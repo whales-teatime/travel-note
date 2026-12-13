@@ -1315,7 +1315,7 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
               </strong>
               <span className={m.months[month] ? '' : 'pending'}>
                 {!m.months[month]
-                  ? t('가능으로 가정', 'Assumed free')
+                  ? t('가능', 'Available')
                   : !m.months[month].length
                     ? t('모두 가능', 'All free')
                     : t('불가 ', 'Busy ') +
