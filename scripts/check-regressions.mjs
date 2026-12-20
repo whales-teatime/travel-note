@@ -191,6 +191,30 @@ await test('avatars persist per member, validate ids and keep other profiles unc
  assert.equal(saved[0].avatar,members[0].avatar);
  assert.equal(saved[1].avatar,avatar);
 });
+await test('group trip notes are scoped, authorized and independent of dates and linked plans',async()=>{
+ const {id,me:member}=await pair();
+ const note='Train tickets\n역 앞 집합';
+ const call=async(token,action,fields={})=>groupCall(token,action,{id,revision:(await groupCall(hostKey,'read',{id})).group.revision,...fields});
+ const added=await call(hostKey,'idea',{title:'Beach',nights:1,memo:note});
+ const idea=added.group.ideas[0].id;
+ await call(hostKey,'idea',{title:'Other',nights:0});
+ assert.equal((await call(guestKey,'trip-memo',{idea,memo:'no'})).status,403);
+ assert.equal((await call(hostKey,'trip-memo',{idea,memo:'x'.repeat(1001)})).status,400);
+ assert.equal((await call(hostKey,'trip-memo',{idea,memo:'stale',revision:1})).status,409);
+ const edit=await call(hostKey,'edit',{idea,title:'Beach 2',nights:1});
+ assert.equal(edit.group.ideas[1].memo,note);
+ await call(hostKey,'set-confirm-permission',{member,enabled:true});
+ await call(hostKey,'confirm',{idea,start:days[0]});
+ const saved=await call(guestKey,'trip-memo',{idea,memo:' new '});
+ assert.equal(saved.group.ideas[1].start,days[0]);
+ assert.equal(saved.group.ideas[1].memo,'new');
+ assert.equal(saved.group.ideas[0].memo,undefined);
+ const plan=await call(hostKey,'build-plan',{idea,mode:'osm',destination:'Tokyo'});
+ assert.ok(plan.editToken);
+ const clear=await call(hostKey,'trip-memo',{idea,memo:''});
+ assert.equal(clear.group.ideas[1].memo,undefined);
+ assert.equal(clear.group.ideas[1].planId,plan.group.ideas[1].planId);
+});
 await test('hosts grant and revoke trip coordination without delegating group administration',async()=>{
  const {id,invite,me:member,owner}=await pair();
  const other=store.randomHex();

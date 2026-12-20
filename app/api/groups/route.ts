@@ -10,6 +10,7 @@ import {
   sha256,
 } from '@/lib/plan-store';
 import {
+  maxTripMemo,
   canManageTrips,
   assignAvatars,
   avatarCount,
@@ -370,10 +371,20 @@ export async function POST(request: Request) {
       'group-password',
       'profile-password',
       'avatar',
+      'trip-memo',
     ].includes(String(action)) &&
     row.revision !== body.revision
   )
     return conflict();
+  const memo = body.memo;
+  if (
+    (action === 'trip-memo' ||
+      (['idea', 'edit'].includes(String(action)) && memo !== undefined)) &&
+    (typeof memo !== 'string' || memo.length > maxTripMemo)
+  )
+    return fail('invalid');
+  const memoText =
+    typeof memo === 'string' ? memo.trim() || undefined : undefined;
   let viewer = me?.id;
   let newPlan: ReturnType<typeof db.prepare> | undefined;
   let editToken: string | undefined;
@@ -551,6 +562,11 @@ export async function POST(request: Request) {
       .bind(row.id, row.revision)
       .run();
     return deleted.meta.changes ? respond({ deleted: true }) : conflict();
+  } else if (action === 'trip-memo' && me) {
+    const idea = state.ideas.find((i) => i.id === body.idea);
+    if (!idea || (!manager && idea.author !== me.id))
+      return fail('denied', 403);
+    idea.memo = memoText;
   } else if ((action === 'idea' || action === 'edit') && me) {
     const allowedDays = travelDates(body.allowedDays);
     const blockedDays = travelDates(body.blockedDays);
@@ -575,6 +591,7 @@ export async function POST(request: Request) {
         (!manager && idea.author !== me.id)
       )
         return fail('denied', 403);
+      if (memo !== undefined) idea.memo = memoText;
       idea.title = title;
       idea.nights = nights;
       idea.allowedDays = allowedDays;
@@ -584,6 +601,7 @@ export async function POST(request: Request) {
       state.ideas.unshift({
         id: randomHex(10),
         title,
+        memo: memoText,
         nights,
         allowedDays,
         blockedDays,

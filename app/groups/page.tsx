@@ -23,6 +23,7 @@ import {
 import { useLanguage, tr } from '@/lib/i18n';
 import { readJsonResponse } from '@/lib/client-json';
 import {
+  maxTripMemo,
   canManageTrips,
   canStart,
   confirmedTripOn,
@@ -228,6 +229,8 @@ export default function GroupsPage() {
       }
       if (data.action === 'avatar')
         setNotice(t('캐릭터를 바꿨어요.', 'Avatar updated.'));
+      if (data.action === 'trip-memo')
+        setNotice(t('여행 메모를 저장했어요.', 'Trip note saved.'));
       if (data.action === 'confirm')
         setNotice(t('여행 날짜를 확정했어요.', 'Trip dates confirmed.'));
       if (data.action === 'set-confirm-permission') {
@@ -1557,6 +1560,11 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                               ? ' – ' + format(datePlus(i.start, i.nights))
                               : ''}
                           </small>
+                          <TripMemo
+                            trip={i}
+                            editable={manager || i.author === me?.id}
+                            {...{ t, send, busy }}
+                          />
                           {i.planId ? (
                             <a className="mg-btn" href={'/plan/' + i.planId}>
                               {t('세부 계획 열기', 'Open detailed plan')}
@@ -1636,6 +1644,9 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
                         <span>
                           <strong>{i.title}</strong>
                           <small>{t('날짜 미정', 'Dates open')}</small>
+                          {i.memo && (
+                            <small className="mg-memo-preview">{i.memo}</small>
+                          )}
                         </span>
                         <em>{duration(i.nights, t)}</em>
                       </button>
@@ -1686,6 +1697,12 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
               <p className="mg-hint">
                 {idea.title} · {duration(idea.nights, t)}
               </p>
+              <TripMemo
+                key={idea.id}
+                trip={idea}
+                editable={manager || idea.author === me?.id}
+                {...{ t, send, busy }}
+              />
               <button
                 className="mg-btn"
                 disabled={busy}
@@ -1853,6 +1870,101 @@ function Board({ group, t, send, busy, en, switchProfile }: BoardProps) {
   );
 }
 
+function MemoField({
+  value,
+  change,
+  t,
+}: {
+  value: string;
+  change: (s: string) => void;
+  t: TextFn;
+}) {
+  return (
+    <label className="mg-memo-field">
+      {t('여행 메모 (선택)', 'Trip note (optional)')}
+      <textarea
+        rows={3}
+        maxLength={maxTripMemo}
+        placeholder={t(
+          '준비물이나 함께 정할 일을 적어 두세요.',
+          'Add packing reminders or things to decide together.',
+        )}
+        value={value}
+        onChange={(e) => change(e.target.value)}
+      />
+    </label>
+  );
+}
+
+function TripMemo({
+  trip,
+  editable,
+  t,
+  send,
+  busy,
+}: {
+  trip: Idea;
+  editable: boolean;
+  t: TextFn;
+  send: Send;
+  busy: boolean;
+}) {
+  const [draft, setDraft] = useState<string>();
+  if (!editable && !trip.memo) return null;
+  return (
+    <div className="mg-trip-memo">
+      {editable && draft !== undefined ? (
+        <>
+          <MemoField value={draft} change={setDraft} t={t} />
+          <div className="mg-row">
+            <button
+              type="button"
+              className="mg-text"
+              disabled={busy}
+              onClick={() => setDraft(undefined)}
+            >
+              {t('취소', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              className="mg-btn solid"
+              disabled={busy || draft.trim() === (trip.memo || '')}
+              onClick={async () => {
+                if (
+                  await send({
+                    action: 'trip-memo',
+                    idea: trip.id,
+                    memo: draft,
+                  })
+                )
+                  setDraft(undefined);
+              }}
+            >
+              {t('메모 저장', 'Save note')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {trip.memo && <p>{trip.memo}</p>}
+          {editable && (
+            <button
+              type="button"
+              className="mg-text"
+              onClick={() => setDraft(trip.memo || '')}
+            >
+              <Pencil />
+              {trip.memo
+                ? t('메모 수정', 'Edit note')
+                : t('메모 추가', 'Add note')}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function IdeaForm({
   t,
   send,
@@ -1867,6 +1979,7 @@ function IdeaForm({
   added: (id: string) => void;
 }) {
   const [title, setTitle] = useState(editing?.title || '');
+  const [memo, setMemo] = useState(editing?.memo || '');
   const [nights, setNights] = useState(editing?.nights ?? 1);
   const [allowedDays, setAllowedDays] = useState(editing?.allowedDays || []);
   const [blockedDays, setBlockedDays] = useState(editing?.blockedDays || []);
@@ -1878,6 +1991,7 @@ function IdeaForm({
         const result = await send({
           action: editing ? 'edit' : 'idea',
           idea: editing?.id,
+          memo,
           title,
           nights,
           allowedDays,
@@ -1896,6 +2010,7 @@ function IdeaForm({
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
+      <MemoField value={memo} change={setMemo} t={t} />
       <TravelDateFields
         {...{ allowedDays, blockedDays, setAllowedDays, setBlockedDays, t }}
       />

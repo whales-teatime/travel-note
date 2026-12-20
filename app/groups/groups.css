@@ -649,6 +649,7 @@
 }
 .mg-select > span {
   flex: 1 1 140px;
+  max-width: 100%;
 }
 .mg-idea .mg-icon {
   flex-shrink: 0;
@@ -1185,4 +1186,55 @@ html:not([data-motion='off']) {
   75% {
     scale: 1.05;
   }
+}
+
+.mg-select .mg-memo-preview {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+  max-width: 100%;
+}
+.mg-trip-memo {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: #ffffffb3;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  min-width: 0;
+}
+.mg-trip-memo p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+.match-page .mg-memo-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: #355d50;
+  min-width: 0;
+}
+.mg-memo-field textarea {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: white;
+  color: #20392e;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.mg-memo-field textarea:focus {
+  outline: 2px solid #86be9e;
+}
+.mg-trip-memo .mg-row {
+  margin-top: 8px;
+  justify-content: flex-end;
 }

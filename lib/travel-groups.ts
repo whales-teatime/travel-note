@@ -30,7 +30,9 @@ export function assignAvatars(members: Member[]) {
     counts[id]++;
   }
 }
+export const maxTripMemo = 1000;
 export type Idea = {
+  memo?: string;
   id: string;
   title: string;
   nights: number;
