@@ -3,7 +3,8 @@
 import { type DragEvent, type WheelEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {quiet, useSlidingTab, useStopMotion, WhaleLoader} from '@/components/diary-motion';
-import {Utensils, Coffee, Camera, BedDouble, TrainFront, Bookmark} from 'lucide-react';
+import './place-search.css';
+import {Utensils, Coffee, List, Search, Camera, BedDouble, TrainFront, Bookmark} from 'lucide-react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronUp, CircleAlert, Clock3,
@@ -35,12 +36,13 @@ import {
 } from '@/components/ui/sheet';
 import 'leaflet/dist/leaflet.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
 type DayKey = string;
 type PlaceType = '식사' | '간식' | '관광' | '숙소' | '교통' | '기타';
 type MapProvider = 'naver' | 'google' | 'osm';
 type Stop = { id: string; day: DayKey; time: string; name: string; category: PlaceType; memo: string; address: string; lat: number; lng: number; customLocation?: boolean; naverLink?: string; mapProvider?: MapProvider; placeId?: string; pinColor?: string; costPerPerson?: number; costTotal?: number; costBasis?: 'person'|'total' };
-type SearchPlace = { title: string; category: string; address: string; roadAddress: string; mapx: string; mapy: string; link?: string; description?: string; titleEnglish?: string; categoryEnglish?: string; addressEnglish?: string; roadAddressEnglish?: string; provider?: MapProvider; placeId?: string; region?: string; country?: string; googlePrediction?: any };
+type SearchPlace = { resultNumber?: number; title: string; category: string; address: string; roadAddress: string; mapx: string; mapy: string; link?: string; description?: string; titleEnglish?: string; categoryEnglish?: string; addressEnglish?: string; roadAddressEnglish?: string; provider?: MapProvider; placeId?: string; region?: string; country?: string; googlePrediction?: any };
 type EditPolicy = 'owner' | 'all' | 'password';
 type TripDestination = { id: string; name: string; startDate: string; endDate: string; lat?: number; lng?: number; region?: string; country?: string };
 type ViewMode = 'route' | 'distance';
@@ -169,13 +171,13 @@ function SelectedPlaceEditButton({selected,text,onEdit}:{selected:Stop;text:(kor
   if(!target)return null;
   return createPortal(<Button variant="outline" className="place-edit-button" onClick={onEdit}><Pencil/>{text('장소 수정','Edit place')}</Button>,target);
 }
-function usePlaceSuggestions(query:string,enabled:boolean,context='',provider:MapProvider='naver',googleKey='',requestedQuery=''){
+function usePlaceSuggestions(query:string,enabled:boolean,context='',provider:MapProvider='naver',googleKey='',retry=0){
   const { language } = useLanguage();
   const text = useCallback((korean:string, english:string) => tr(language, korean, english), [language]);
   const [results,setResults]=useState<SearchPlace[]>([]),[searching,setSearching]=useState(false),[error,setError]=useState('');
-  const searchQuery=provider==='osm'?requestedQuery:query;
+
   useEffect(()=>{
-    const value=searchQuery.trim();
+    const value=query.trim();
     if(!enabled||value.length<2){setResults([]);setSearching(false);setError('');return}
     // OSM/Photon can return a completely different (or empty) set when the
     // request language does not match the user's query. In Korean UI, for
@@ -188,6 +190,7 @@ function usePlaceSuggestions(query:string,enabled:boolean,context='',provider:Ma
     // Do not preserve an empty search forever. Naver can occasionally return
     // no items for one request even though the same place is available moments later.
     if(cached)suggestionCache.delete(cacheKey);
+    setResults([]);setSearching(true);setError('');
     const controller=new AbortController();
     const delay=180;
     const timer=window.setTimeout(async()=>{
@@ -214,13 +217,14 @@ function usePlaceSuggestions(query:string,enabled:boolean,context='',provider:Ma
           if(!response.ok)throw new Error(body.message||text('검색에 실패했습니다.','Search failed.'));
           items=(body.items||[]).map(item=>({...item,provider:provider==='osm'?'osm' as const:'naver' as const}));
         }
+        if(controller.signal.aborted)return;
         if(items.length)suggestionCache.set(cacheKey,items);else suggestionCache.delete(cacheKey);
         setResults(items);if(!items.length)setError(text('검색 결과가 없습니다.','No results found.'));
       }catch(reason){if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:text('검색에 실패했습니다.','Search failed.'))}
       finally{if(!controller.signal.aborted)setSearching(false)}
     },delay);
     return()=>{window.clearTimeout(timer);controller.abort()};
-  },[searchQuery,enabled,context,provider,googleKey,language,text]);
+  },[query,enabled,context,provider,googleKey,language,text,retry]);
   return {results,searching,error};
 }
 function destinationLabel(place:SearchPlace,language:'ko'|'en'){
@@ -269,6 +273,100 @@ function useDestinationSuggestions(query:string,enabled:boolean){
   },[query,enabled,language,text]);
   return {results,searching};
 }
+function PlaceFinder({destination,provider,googleKey,onPins,onCandidate,onCustom,focusRef,onExpand}:{
+  destination:string;provider:MapProvider;googleKey:string;onPins:(items:SearchPlace[])=>void;
+  onCandidate:(place:SearchPlace|null)=>void;onExpand:()=>void;onCustom:()=>void;focusRef:{current:HTMLInputElement|null};
+}){
+  const {language}=useLanguage();
+  const t=(ko:string,en:string)=>tr(language,ko,en);
+  const [query,setQuery]=useState(''),[open,setOpen]=useState(false),[index,setIndex]=useState(-1);
+  const [retry,setRetry]=useState(0),[committed,setCommitted]=useState(0),[failure,setFailure]=useState('');
+  const request=useRef({id:0}).current,root=useRef<HTMLDivElement>(null);
+  const {results,searching,error}=usePlaceSuggestions(query,true,destination,provider,googleKey,retry);
+  const items=useMemo(()=>results.slice(0,8),[results]);
+  const ready=query.trim().length>=2;
+  const message=failure||error;
+  const close=()=>{setOpen(false);setIndex(-1);focusRef.current?.blur()};
+  useEffect(()=>{
+    const viewport=window.visualViewport,bar=root.current;
+    if(!open||!viewport||!bar)return;
+    const fit=()=>bar.style.setProperty('--list-room',Math.max(105,viewport.height+viewport.offsetTop-bar.getBoundingClientRect().top-65)+'px');
+    fit();viewport.addEventListener('resize',fit);viewport.addEventListener('scroll',fit);
+    return ()=>{viewport.removeEventListener('resize',fit);viewport.removeEventListener('scroll',fit)};
+  },[open]);
+  useEffect(()=>{
+    const dismiss=(event:PointerEvent)=>{
+      if(!root.current?.contains(event.target as Node)){setOpen(false);setIndex(-1);focusRef.current?.blur()}
+    };
+    document.addEventListener('pointerdown',dismiss,true);
+    return ()=>{document.removeEventListener('pointerdown',dismiss,true);request.id++};
+  },[focusRef,request]);
+  useEffect(()=>{
+    if(!committed||!items.length||searching)return;
+    const id=++request.id;
+    const numbered=items.map((item,i)=>({...item,resultNumber:i+1}));
+    if(provider!=='google'){onPins(numbered);return}
+    Promise.all(numbered.map(item=>resolveSearchPlace(item,provider,googleKey,language)))
+      .then(places=>{if(id===request.id)onPins(places.filter(Boolean) as SearchPlace[])})
+      .catch(()=>{if(id===request.id)setFailure(tr(language,'핀을 표시할 수 없어요.','Could not show pins.'))});
+    return ()=>{if(request.id===id)request.id++};
+  },[committed,items,searching,provider,googleKey,language,onPins,request]);
+  const change=(value:string)=>{
+    request.id++;setQuery(value);setOpen(true);setIndex(-1);setFailure('');setCommitted(0);onPins([]);onCandidate(null);
+  };
+  const showMap=()=>{
+    if(!ready){focusRef.current?.focus();setOpen(true);return}
+    if(message){setFailure('');setRetry(n=>n+1)}
+    setCommitted(n=>n+1);onCandidate(null);close();
+  };
+  const choose=async(item:SearchPlace,i:number)=>{
+    const id=++request.id;
+    setCommitted(0);setFailure('');close();
+    try{
+      const place=await resolveSearchPlace(item,provider,googleKey,language);
+      if(place&&request.id===id){const numbered={...place,resultNumber:i+1};onPins([numbered]);onCandidate(numbered)}
+    }catch{if(request.id===id)setFailure(t('장소를 불러오지 못했어요.','Could not load place.'))}
+  };
+  const status=searching?t('찾는 중…','Searching…'):message;
+  const label=t('장소 검색','Search places');
+  return <div ref={root} className="map-place-search finder" onKeyDown={e=>{if(e.key==='Escape')close()}}
+    onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget)){setOpen(false);setIndex(-1)}}}>
+    <div className="finder-bar">
+      <input ref={focusRef} type="text" autoComplete="off" enterKeyHint="search" role="combobox" aria-label={label}
+        aria-expanded={open&&ready} aria-controls="finder-list" aria-autocomplete="list" aria-activedescendant={index>=0?'match-'+index:undefined}
+        placeholder={destination?t(destination+' 주변 장소 검색','Search near '+destination):label} value={query}
+        onFocus={()=>{onExpand();onCandidate(null);setOpen(true)}} onClick={()=>setOpen(true)} onChange={e=>change(e.target.value)}
+        onKeyDown={e=>{
+          if(e.nativeEvent.isComposing)return;
+          if(e.key==='Enter'){e.preventDefault();if(open&&items[index])void choose(items[index],index);else showMap()}
+          if(items.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+            e.preventDefault();setOpen(true);
+            const next=e.key==='ArrowDown'?(index+1)%items.length:index<=0?items.length-1:index-1;
+            setIndex(next);requestAnimationFrame(()=>document.getElementById('match-'+next)?.scrollIntoView({block:'nearest'}));
+          }
+        }}/>
+      {query&&<button className="finder-clear" aria-label={t('검색어 지우기','Clear search')} onClick={()=>{change('');focusRef.current?.focus()}}><X/></button>}
+      <button aria-label={t('지도에서 검색','Search on map')} className="finder-go" onClick={showMap}><Search/></button>
+    </div>
+    {open?<section className="finder-menu">
+      {!ready?<p>{t('장소명이나 주소를 두 글자 이상 입력해 주세요.','Type at least two characters of a name or address.')}</p>
+      :status?<output>{status}{message&&<button onClick={()=>{setFailure('');setRetry(n=>n+1)}}>{t('다시 시도','Retry')}</button>}</output>
+      :<button className="finder-all" onClick={showMap}><Map/>{t('지도에서 '+items.length+'곳 보기','Show '+items.length+' on map')}</button>}
+      {/* Rich address rows need a custom listbox with focus on the input. */}
+      {/* oxlint-disable jsx-a11y/prefer-tag-over-role */}
+      <div id="finder-list" role="listbox" aria-label={label}>
+        {ready&&!status&&items.map((place,i)=><button key={i} id={'match-'+i} role="option" aria-selected={index===i}
+          className="finder-row" tabIndex={-1} onClick={()=>void choose(place,i)}>
+          <b>{i+1}</b><span><strong>{placeTitle(place,language)}</strong>
+          <small>{placeAddress(place,language)}</small></span><em>{placeCategory(place,language)?.split('>').pop()}</em>
+        </button>)}
+      </div>
+      {/* oxlint-enable jsx-a11y/prefer-tag-over-role */}
+      <footer><button onClick={()=>{close();onCustom()}}><MapPin/>{t('직접 핀 찍기','Drop a pin')}</button>
+        {provider==='osm'&&<a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Powered by Geoapify</a>}</footer>
+    </section>:ready&&<button className="finder-back" onClick={()=>{setOpen(true);onCandidate(null)}}><List/>{status||t('검색 결과 '+items.length+'개',items.length+' results')}</button>}
+  </div>
+}
 function PlacePicker({query,onQueryChange,results,value,onPick,searching,placeholder,selected,onEnter,provider='naver',numbered=false}:{query:string;onQueryChange:(value:string,userInput:boolean)=>void;results:SearchPlace[];value:SearchPlace|null;onPick:(place:SearchPlace|null)=>void|Promise<void>;searching:boolean;placeholder:string;selected:boolean;onEnter?:(value:string)=>void;provider?:MapProvider;numbered?:boolean}){
   const { language } = useLanguage();
   const text = (korean:string, english:string) => tr(language, korean, english);
@@ -282,7 +380,7 @@ function PlacePicker({query,onQueryChange,results,value,onPick,searching,placeho
   return <Combobox<SearchPlace> items={results} filteredItems={results} filter={null} value={value} inputValue={inputValue} open={open} onOpenChange={setOpen} onInputValueChange={(next,details)=>{if(details.reason==='item-press')return;if(details.reason==='input-change'){inputValueRef.current=next;setInputValue(next);if(!composingRef.current)onQueryChange(next,true)}else if(details.reason==='input-clear'&&!suppressClearRef.current){const source=details.event as Event|undefined;const isUserDelete=Boolean(source&&'inputType' in source&&String((source as InputEvent).inputType||'').startsWith('delete'));if(isUserDelete||!inputValueRef.current.trim()){inputValueRef.current=next;setInputValue(next);onQueryChange(next,true)}}}} onValueChange={place=>{void onPick(place);if(place){const next=placeTitle(place,language);inputValueRef.current=next;setInputValue(next);setOpen(false)}}} itemToStringLabel={place=>placeTitle(place,language)}>
     <ComboboxInput className="place-combobox-input" placeholder={placeholder} showTrigger={false} showClear={Boolean(inputValue)} clearLabel={text('검색어 지우기','Clear search')} onClear={()=>{inputValueRef.current='';setInputValue('');setOpen(false);onQueryChange('',true)}} inputMode="search" enterKeyHint="search" onFocus={()=>{if(!selected&&inputValue.trim().length>=2)setOpen(true)}} onCompositionStart={()=>{composingRef.current=true}} onCompositionEnd={event=>{composingRef.current=false;const committed=event.currentTarget.value;inputValueRef.current=committed;setInputValue(committed);onQueryChange(committed,true);setOpen(committed.trim().length>=2&&!selected)}} onKeyDown={event=>{const nativeEvent=event.nativeEvent as KeyboardEvent;if(event.key==='Enter'&&!nativeEvent.isComposing&&!composingRef.current){event.preventDefault();event.stopPropagation();const current=event.currentTarget.value;suppressClearRef.current=true;inputValueRef.current=current;setInputValue(current);onQueryChange(current,false);onEnter?.(current);setOpen(current.trim().length>=2&&!selected);window.setTimeout(()=>{suppressClearRef.current=false},350)}}}/>
     <ComboboxContent className="place-combobox-content">
-      <ComboboxEmpty>{searching?(provider==='google'?text('Google 지도에서 검색 중…','Searching Google Maps…'):provider==='osm'?text('지도에서 검색 중…','Searching the map…'):text('네이버 지도에서 검색 중…','Searching Naver Maps…')):provider==='osm'&&inputValue.trim().length>=2?text('엔터를 눌러 검색하세요.','Press Enter to search.'):text('검색 결과가 없습니다.','No results found.')}</ComboboxEmpty>
+      <ComboboxEmpty>{searching?(provider==='google'?text('Google 지도에서 검색 중…','Searching Google Maps…'):provider==='osm'?text('지도에서 검색 중…','Searching the map…'):text('네이버 지도에서 검색 중…','Searching Naver Maps…')):text('검색 결과가 없습니다.','No results found.')}</ComboboxEmpty>
       <ComboboxList>{results.map((place,index)=><ComboboxItem className="place-combobox-item" key={`${place.mapx}-${place.mapy}-${index}`} value={place}>{numbered?<i className="place-result-index">{index+1}</i>:<MapPin/>}<span><strong>{placeTitle(place,language)}</strong><small>{placeCategory(place,language)}</small><em>{placeAddress(place,language)}</em></span></ComboboxItem>)}</ComboboxList>
       {provider==='osm'&&<a className="geoapify-attribution" href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Powered by Geoapify</a>}
     </ComboboxContent>
@@ -751,7 +849,7 @@ function NaverMap({stops,clientId,destination,onSelect,placeResults,onPlaceSelec
     placeResults.forEach((place,index)=>{
       const position=new naver.maps.LatLng(Number(place.mapy)/1e7,Number(place.mapx)/1e7);
       const name=placeTitle(place,language);
-      const marker=new naver.maps.Marker({map,position,title:name,clickable:true,zIndex:250+index,icon:{content:`<button type="button" class="place-result-marker" aria-label="${escapeHtml(name)} 정보 보기"><span>${index+1}</span></button>`,anchor:new naver.maps.Point(17,40)}});
+      const marker=new naver.maps.Marker({map,position,title:name,clickable:true,zIndex:250+index,icon:{content:`<button type="button" class="place-result-marker" aria-label="${escapeHtml(name)} 정보 보기"><span>${place.resultNumber??index+1}</span></button>`,anchor:new naver.maps.Point(17,40)}});
       naver.maps.Event.addListener(marker,'click',()=>onPlaceSelect(place));placeOverlaysRef.current.push(marker);
     });
     const fitPlaces=searchFitPlaces(placeResults);
@@ -886,7 +984,7 @@ function GoogleMap({stops,apiKey,destination,onSelect,placeResults,onPlaceSelect
     const map=mapRef.current,google=window.google;if(!map||!google?.maps||status!=='ready')return;
     placeOverlaysRef.current.forEach(overlay=>{try{overlay.setMap(null)}catch{}});placeOverlaysRef.current=[];
     const valid=placeResults.filter(place=>Number.isFinite(Number(place.mapx))&&Number.isFinite(Number(place.mapy)));if(!valid.length)return;
-    valid.forEach((place,index)=>{const position={lat:Number(place.mapy)/1e7,lng:Number(place.mapx)/1e7};const marker=new google.maps.Marker({map,position,title:placeTitle(place,language),clickable:true,zIndex:250+index,label:{text:String(index+1),color:'#fff',fontWeight:'800'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:15,fillColor:'#03a94d',fillOpacity:1,strokeColor:'#fff',strokeWeight:3}});marker.addListener('click',()=>onPlaceSelect(place));placeOverlaysRef.current.push(marker)});
+    valid.forEach((place,index)=>{const position={lat:Number(place.mapy)/1e7,lng:Number(place.mapx)/1e7};const marker=new google.maps.Marker({map,position,title:placeTitle(place,language),clickable:true,zIndex:250+index,label:{text:String(place.resultNumber??index+1),color:'#fff',fontWeight:'800'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:15,fillColor:'#03a94d',fillOpacity:1,strokeColor:'#fff',strokeWeight:3}});marker.addListener('click',()=>onPlaceSelect(place));placeOverlaysRef.current.push(marker)});
     const fitPlaces=searchFitPlaces(valid);
     if(fitPlaces.length===1){map.panTo({lat:fitPlaces[0].lat,lng:fitPlaces[0].lng});map.setZoom(15)}else {const bounds=new google.maps.LatLngBounds();fitPlaces.forEach(point=>bounds.extend({lat:point.lat,lng:point.lng}));map.fitBounds(bounds,80)}
   },[placeResults,status,onPlaceSelect,language]);
@@ -956,6 +1054,7 @@ function OsmMap({stops,destination,onSelect,placeResults,onPlaceSelect,dateLabel
         const MapLibre=(maplibreModule as any).default??maplibreModule;
         const style=await fetchLocalizedFreeMapStyle(latestRef.current.language);
         if(!alive||!containerRef.current)return;
+        MapLibre.setWorkerUrl(mapWorkerUrl);
         maplibreRef.current=MapLibre;
         mapInstance=new MapLibre.Map({container:containerRef.current,style,center:[0,20],zoom:2,maxZoom:14,attributionControl:false,dragRotate:false,touchPitch:false});
         mapInstance.addControl(new MapLibre.NavigationControl({showCompass:false}),'bottom-right');
@@ -1111,7 +1210,7 @@ function OsmMap({stops,destination,onSelect,placeResults,onPlaceSelect,dateLabel
     const valid=current.placeResults.filter(place=>Number.isFinite(Number(place.mapx))&&Number.isFinite(Number(place.mapy)));
     valid.forEach((place,index)=>{
       const lat=Number(place.mapy)/1e7,lng=Number(place.mapx)/1e7;
-      const element=document.createElement('div');element.className='osm-result-icon-wrap';element.innerHTML=`<span class="osm-result-icon">${index+1}</span>`;element.setAttribute('title',placeTitle(place,language));element.setAttribute('aria-label',placeTitle(place,language));
+      const element=document.createElement('div');element.className='osm-result-icon-wrap';element.innerHTML=`<span class="osm-result-icon">${place.resultNumber??index+1}</span>`;element.setAttribute('title',placeTitle(place,language));element.setAttribute('aria-label',placeTitle(place,language));
       element.addEventListener('click',event=>{event.stopPropagation();latestRef.current.onPlaceSelect(place)});
       const marker=new Marker({element}).setLngLat([lng,lat]).addTo(map);resultMarkersRef.current.push(marker);
     });
@@ -1176,9 +1275,12 @@ export default function Home(){
   const [planId,setPlanId]=useState<string|null>(null), [planUpdatedAt,setPlanUpdatedAt]=useState(''), [planVersion,setPlanVersion]=useState(1), [planLoading,setPlanLoading]=useState(true), [planSaving,setPlanSaving]=useState(false), [planSaveMessage,setPlanSaveMessage]=useState(''), [isLocalDraft,setIsLocalDraft]=useState(true), [canEdit,setCanEdit]=useState(true), [planAction,setPlanAction]=useState<'duplicate'|'delete'|null>(null), [deleteDialogOpen,setDeleteDialogOpen]=useState(false), [editPasswordWarningOpen,setEditPasswordWarningOpen]=useState(false);
   const [planPassword,setPlanPassword]=useState(''), [planPasswordAuth,setPlanPasswordAuth]=useState(''), [passwordConfigured,setPasswordConfigured]=useState(false), [planPasswordTouched,setPlanPasswordTouched]=useState(false), [showPlanPassword,setShowPlanPassword]=useState(false), [editPassword,setEditPassword]=useState(''), [editPasswordAuth,setEditPasswordAuth]=useState(''), [editPasswordConfigured,setEditPasswordConfigured]=useState(false), [editPasswordTouched,setEditPasswordTouched]=useState(false), [showEditPassword,setShowEditPassword]=useState(false), [editPasswordPromptOpen,setEditPasswordPromptOpen]=useState(false), [editPasswordPrompt,setEditPasswordPrompt]=useState(''), [editPasswordPromptError,setEditPasswordPromptError]=useState(''), [passwordPromptOpen,setPasswordPromptOpen]=useState(false), [passwordPrompt,setPasswordPrompt]=useState(''), [passwordPromptError,setPasswordPromptError]=useState(''), [protectedPlanId,setProtectedPlanId]=useState<string|null>(null), [protectedPlanTitle,setProtectedPlanTitle]=useState('');
   const [adminMode,setAdminMode]=useState(false);
-  const [editing,setEditing]=useState<Stop|null>(null), [editDraft,setEditDraft]=useState<Stop|null>(null), [editQuery,setEditQuery]=useState(''), [editPlaceLinked,setEditPlaceLinked]=useState(true), [editMapResults,setEditMapResults]=useState<SearchPlace[]>([]), [osmEditQuery,setOsmEditQuery]=useState('');
-  const [query,setQuery]=useState(''), [picked,setPicked]=useState<SearchPlace|null>(null), [osmAddQuery,setOsmAddQuery]=useState('');
-  const [mapQuery,setMapQuery]=useState(''),[mapSearchCommit,setMapSearchCommit]=useState(''),[mapPicked,setMapPicked]=useState<SearchPlace|null>(null),[mapCandidate,setMapCandidate]=useState<SearchPlace|null>(null),[mapResultPlaces,setMapResultPlaces]=useState<SearchPlace[]>([]),[osmMapQuery,setOsmMapQuery]=useState('');
+  const [editing,setEditing]=useState<Stop|null>(null), [editDraft,setEditDraft]=useState<Stop|null>(null), [editQuery,setEditQuery]=useState(''), [editPlaceLinked,setEditPlaceLinked]=useState(true), [editMapResults,setEditMapResults]=useState<SearchPlace[]>([]);
+  const [copyDraft,setCopyDraft]=useState<Stop|null>(null),[includeCost,setIncludeCost]=useState(true);
+  const [picked,setPicked]=useState<SearchPlace|null>(null),[newDay,setNewDay]=useState<DayKey>(firstDefaultDay);
+  const searchInput=useRef<HTMLInputElement>(null);
+  const [searchId,setSearchId]=useState(0),[streetOpen,setStreetOpen]=useState(false);
+  const [mapCandidate,setMapCandidate]=useState<SearchPlace|null>(null),[mapResultPlaces,setMapResultPlaces]=useState<SearchPlace[]>([]);
   const [customPinMode,setCustomPinMode]=useState(false),[customPin,setCustomPin]=useState<{lat:number;lng:number}|null>(null),[customPinOpen,setCustomPinOpen]=useState(false),[locationEditingId,setLocationEditingId]=useState<string|null>(null);
   const [customDay,setCustomDay]=useState<DayKey>(firstDefaultDay),[customName,setCustomName]=useState(''),[customAddress,setCustomAddress]=useState(''),[customMemo,setCustomMemo]=useState(''),[customTime,setCustomTime]=useState('12:00'),[customCategory,setCustomCategory]=useState<PlaceType>('관광'),[customAddressSearching,setCustomAddressSearching]=useState(false),[customAddressError,setCustomAddressError]=useState('');
   const [newTime,setNewTime]=useState('12:00'), [newCategory,setNewCategory]=useState<PlaceType>('식사'), [newMemo,setNewMemo]=useState(''), [draggedId,setDraggedId]=useState<string|null>(null), [dragOverId,setDragOverId]=useState<string|null>(null), [justMovedId,setJustMovedId]=useState<string|null>(null), [daysExpanded,setDaysExpanded]=useState(false);
@@ -1210,7 +1312,10 @@ export default function Home(){
     if(!Number.isFinite(lat)||!Number.isFinite(lng))return null;
     return {id:'map-search-candidate',day:activeDay,time:'00:00',name:placeTitle(mapCandidate,language),category:normalizeCategory(mapCandidate.category),memo:'',address:placeAddress(mapCandidate,language),lat,lng,mapProvider:tripSettings.mapProvider,placeId:mapCandidate.placeId};
   },[activeDay,language,mapCandidate,tripSettings.mapProvider]);
-  const addSuggestions=usePlaceSuggestions(query,addOpen,activeDestinationName,tripSettings.mapProvider,googleKey,osmAddQuery),editSuggestions=usePlaceSuggestions(editQuery,Boolean(editing),activeDestinationName,tripSettings.mapProvider,googleKey,osmEditQuery),mapSuggestions=usePlaceSuggestions(mapQuery,true,activeDestinationName,tripSettings.mapProvider,googleKey,osmMapQuery);
+  const editSuggestions=usePlaceSuggestions(editQuery,Boolean(editing)&&!editPlaceLinked,activeDestinationName,tripSettings.mapProvider,googleKey);
+  useEffect(()=>{
+    setMapCandidate(null);setMapResultPlaces([]);setPicked(null);setNewMemo('');setNewDay(activeDay);
+  },[activeDay,activeDestinationName,tripSettings.mapProvider]);
   const destinationSuggestions=useDestinationSuggestions(settingsDraft.destination,settingsOpen);
   const linkedDestinationSuggestions=useDestinationSuggestions(linkedDestinationQuery,settingsOpen&&linkedDestinationSuggestionsOpen);
   useEffect(()=>{
@@ -1402,7 +1507,10 @@ export default function Home(){
     if(tripSettings.viewMode==='distance'){setSelected(null);setDistanceDetailOpen(false);return}
     if(window.matchMedia('(max-width: 820px)').matches)setMapFocused(current=>!current);
   },[tripSettings.viewMode]);
-  const selectMapCandidate=useCallback((place:SearchPlace)=>setMapCandidate(place),[]);
+  const selectMapCandidate=useCallback((place:SearchPlace|null)=>{
+    setStreetOpen(false);setMapCandidate(place);
+    if(place&&window.matchMedia('(max-width:820px)').matches)setMapFocused(true);
+  },[]);
   const updateCustomPin=useCallback((point:{lat:number;lng:number})=>setCustomPin(point),[]);
   const updateStopPosition=useCallback((id:string,lat:number,lng:number)=>{setStops(current=>current.map(stop=>stop.id===id?{...stop,lat,lng,customLocation:true}:stop));setLocationEditingId(null)},[]);
   const updateStopCost=useCallback((id:string,basis:'person'|'total',rawValue:string)=>{const value=parseCostInput(rawValue),people=Math.max(1,tripSettings.people||1);setStops(current=>current.map(stop=>{if(stop.id!==id)return stop;if(value===null)return {...stop,costPerPerson:undefined,costTotal:undefined,costBasis:undefined};return basis==='person'?{...stop,costBasis:basis,costPerPerson:value,costTotal:value*people}:{...stop,costBasis:basis,costTotal:value,costPerPerson:Math.round(value/people)}}))},[tripSettings.people]);
@@ -1470,17 +1578,54 @@ export default function Home(){
     if(next.editPolicy==='password'&&((!editPasswordConfigured&&!editPassword.trim())||(editPasswordTouched&&!editPassword.trim()))){setEditPasswordWarningOpen(true);return}
     const nextStart=dateDayKey(next.startDate)||firstDefaultDay;setTripSettings(next);setSettingsDraft(next);setStops(current=>current.map(stop=>({...stop,day:normalizeStoredDay(stop.day,next.startDate,next.endDate),mapProvider:stop.mapProvider||next.mapProvider})));setActiveDay(nextStart);setCustomDay(nextStart);localStorage.setItem('route-note-trip-settings',JSON.stringify(next));setDestinationSuggestionsOpen(false);setLinkedDestinationIndex(null);setLinkedDestinationSuggestionsOpen(false);setSettingsOpen(false);
   };
-  const addStop=()=>{if(!picked)return;const provider=tripSettings.mapProvider;const stop:Stop={id:`${Date.now()}`,day:activeDay,time:newTime,name:placeTitle(picked,language),category:newCategory,memo:newMemo.trim(),address:placeAddress(picked,language),lat:Number(picked.mapy)/1e7,lng:Number(picked.mapx)/1e7,mapProvider:provider,placeId:picked.placeId,...(provider==='naver'?{naverLink:naverPlaceUrl({name:cleanTitle(picked.title),address:picked.roadAddress||picked.address})}:{})};arrivingPins.add(stop);setStops(current=>insertStopByTime(current,stop));setAddOpen(false);setQuery('');setPicked(null);setNewMemo('')};
-  const closeEdit=()=>{setEditing(null);setEditDraft(null);setEditMapResults([]);setOsmEditQuery('')};
-  const openEdit=(stop:Stop)=>{setSelected(null);setEditing(stop);setEditDraft({...stop});setEditQuery(stop.name);setEditMapResults([]);setOsmEditQuery('');setEditPlaceLinked(true)};
+  const insertCard=(stop:Stop)=>{
+    arrivingPins.add(stop);
+    setStops(current=>insertStopByTime(current,stop));
+    setActiveDay(stop.day);setMapFocused(false);
+    window.requestAnimationFrame(()=>{
+      const card=document.querySelector('[data-stop-id="'+stop.id+'"]'),panel=card?.closest('.planner-panel');
+      if(!card||!panel)return;
+      const box=card.getBoundingClientRect(),area=panel.getBoundingClientRect();
+      if(box.top<area.top||box.bottom>area.bottom)panel.scrollBy({top:box.top-area.top-12});
+    });
+  };
+  const duplicateCard=()=>{
+    if(!copyDraft||!isValidTime(copyDraft.time))return;
+    const copy={...copyDraft,id:crypto.randomUUID(),memo:copyDraft.memo.trim()};
+    if(!includeCost){delete copy.costBasis;delete copy.costPerPerson;delete copy.costTotal}
+    insertCard(copy);setCopyDraft(null);
+  };
+  const addStop=()=>{if(!picked)return;const provider=tripSettings.mapProvider;const stop:Stop={id:`${Date.now()}`,day:newDay,time:newTime,name:placeTitle(picked,language),category:newCategory,memo:newMemo.trim(),address:placeAddress(picked,language),lat:Number(picked.mapy)/1e7,lng:Number(picked.mapx)/1e7,mapProvider:provider,placeId:picked.placeId,...(provider==='naver'?{naverLink:naverPlaceUrl({name:cleanTitle(picked.title),address:picked.roadAddress||picked.address})}:{})};insertCard(stop);setAddOpen(false);setMapResultPlaces([]);setSearchId(id=>id+1);setMapFocused(false);setNewTime('12:00');setPicked(null);setNewMemo('')};
+  const closeEdit=()=>{setEditing(null);setEditDraft(null);setEditMapResults([])};
+  const openEdit=(stop:Stop)=>{setSelected(null);setEditing(stop);setEditDraft({...stop});setEditQuery(stop.name);setEditMapResults([]);setEditPlaceLinked(true)};
   const saveEdit=()=>{if(!editing||!editDraft||!isValidTime(editDraft.time))return;const updated={...editDraft,name:editDraft.name.trim()||editing.name,memo:editDraft.memo.trim(),pinColor:editDraft.pinColor&&/^#[0-9a-f]{6}$/i.test(editDraft.pinColor)?editDraft.pinColor:undefined};setStops(current=>{const next=current.map(stop=>stop.id===editing.id?updated:stop);localStorage.setItem('route-note-stops',JSON.stringify(next));return next});if(selected?.id===editing.id)setSelected(updated);closeEdit();if(planId)window.setTimeout(()=>void savePlanRef.current(),0)};
   const moveStop=(id:string,direction:-1|1)=>setStops(current=>{const items=current.filter(s=>s.day===activeDay),i=items.findIndex(s=>s.id===id),t=i+direction;if(i<0||t<0||t>=items.length)return current;const next=[...items];[next[i],next[t]]=[next[t],next[i]];let cursor=0;return current.map(s=>s.day===activeDay?next[cursor++]:s)});
   const reorderByDrop=(targetId:string)=>{const activeDraggedId=draggedIdRef.current||draggedId;if(!activeDraggedId||activeDraggedId===targetId){draggedIdRef.current=null;stopDragAutoScroll();setDraggedId(null);setDragOverId(null);return}const movedId=activeDraggedId;setStops(current=>{const items=current.filter(s=>s.day===activeDay),from=items.findIndex(s=>s.id===movedId),to=items.findIndex(s=>s.id===targetId);if(from<0||to<0)return current;const next=[...items],[moved]=next.splice(from,1);next.splice(to,0,moved);let cursor=0;return current.map(s=>s.day===activeDay?next[cursor++]:s)});setJustMovedId(movedId);window.setTimeout(()=>setJustMovedId(current=>current===movedId?null:current),380);draggedIdRef.current=null;stopDragAutoScroll();setDraggedId(null);setDragOverId(null)};
   const removeSelected=()=>{if(!selected)return;setStops(c=>c.filter(s=>s.id!==selected.id));setSelected(null)};
   const removeStop=(id:string)=>setStops(current=>current.filter(stop=>stop.id!==id));
-  const commitMapSearch=async(value=mapQuery)=>{const committed=value.trim();setMapSearchCommit(committed);setMapPicked(null);setMapCandidate(null);if(tripSettings.mapProvider==='naver'||tripSettings.mapProvider==='osm'){setMapResultPlaces(mapSuggestions.results.slice(0,8));return}try{const places=(await Promise.all(mapSuggestions.results.slice(0,8).map(place=>resolveSearchPlace(place,'google',googleKey,language)))).filter(Boolean) as SearchPlace[];setMapResultPlaces(places)}catch(error){setPlanSaveMessage(error instanceof Error?error.message:text('장소 검색에 실패했습니다.','Place search failed.'))}};
-  useEffect(()=>{if((tripSettings.mapProvider==='naver'||tripSettings.mapProvider==='osm')&&mapSearchCommit&&mapSearchCommit===mapQuery.trim())setMapResultPlaces(mapSuggestions.results.slice(0,8))},[tripSettings.mapProvider,mapSearchCommit,mapQuery,mapSuggestions.results]);
-  const prepareMapCandidate=()=>{if(!mapCandidate)return;setPicked(mapCandidate);setQuery(placeTitle(mapCandidate,language));setMapCandidate(null);setAddOpen(true)};
+  const startSearch=()=>{
+    if(window.matchMedia('(max-width:820px)').matches)setMapFocused(true);
+    searchInput.current?.focus({preventScroll:true});
+    searchInput.current?.select();
+  };
+  const cancelAdd=()=>{
+    setAddOpen(false);setNewMemo('');setNewTime('12:00');setNewDay(activeDay);
+    selectMapCandidate(picked);setPicked(null);
+  };
+  const prepareMapCandidate=()=>{
+    if(!mapCandidate)return;
+    const kind=mapCandidate.category||'';
+    if(!picked||mapCandidate.title!==picked.title){
+      setNewCategory(/카페|디저트|제과|베이커리|cafe|coffee|bakery/i.test(kind)?'간식':
+        /숙박|호텔|펜션|hotel|hostel|lodging/i.test(kind)?'숙소':
+        /교통|철도|터미널|공항|station|airport|transit/i.test(kind)?'교통':
+        /음식|식당|한식|식사|restaurant|food/i.test(kind)?'식사':
+        /관광|여행|명소|museum|tourism|attraction/i.test(kind)?'관광':normalizeCategory(kind));
+    }
+    setPicked(mapCandidate);setMapCandidate(null);setAddOpen(true);
+  };
+
+
   const openCustomPin=()=>{setCustomDay(activeDay);setCustomPin(null);setCustomName('');setCustomAddress('');setCustomMemo('');setCustomTime('12:00');setCustomCategory('관광');setCustomAddressError('');setCustomPinMode(false);setCustomPinOpen(true)};
   const startCustomPinPlacement=()=>{setCustomPinMode(true);setCustomPinOpen(false)};
   const continueCustomPin=()=>{if(customPin){setCustomPinMode(false);setCustomPinOpen(true)}};
@@ -1618,19 +1763,47 @@ export default function Home(){
 
     <Dialog open={passwordPromptOpen} onOpenChange={open=>{if(!open){setPasswordPromptOpen(false);setPasswordPromptError('')}}}><DialogContent className="password-dialog sm:max-w-[420px]"><DialogHeader><DialogTitle>{text('비밀번호가 있는 계획이에요', 'This plan is protected')}</DialogTitle><DialogDescription>{text(`${protectedPlanTitle}을(를) 열려면 비밀번호를 입력하세요.`, `Enter the password to open ${protectedPlanTitle}.`)}</DialogDescription></DialogHeader><label>{text('비밀번호', 'Password')}<Input type="password" value={passwordPrompt} onChange={e=>setPasswordPrompt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void unlockPlan()}} placeholder={text('계획 비밀번호', 'Plan password')}/></label>{passwordPromptError&&<div className="inline-notice"><CircleAlert/>{passwordPromptError}</div>}<DialogFooter><Button variant="outline" onClick={()=>setPasswordPromptOpen(false)}>{text('취소', 'Cancel')}</Button><Button onClick={unlockPlan} disabled={!passwordPrompt}>{text('계획 열기', 'Open plan')}</Button></DialogFooter></DialogContent></Dialog>
 
-    <Dialog open={addOpen} onOpenChange={open=>{setAddOpen(open);if(!open){setQuery('');setPicked(null)}}}>
-      <DialogContent className="add-dialog sm:max-w-[540px]">
-        <DialogHeader><DialogTitle>{text('장소 추가', 'Add a place')}</DialogTitle><DialogDescription>{text('장소를 검색해 선택하세요.', 'Search for a place and choose a result.')}</DialogDescription></DialogHeader>
-        <div className="form-grid">
-          <label>{text('날짜', 'Date')}<select value={activeDay} onChange={e=>setActiveDay(e.target.value as DayKey)}>{itineraryDays.map(day=><option value={day.key} key={day.key}>{formatTripDate(day.date,true,language)}</option>)}</select></label>
-          <label>{text('시간(24시간)', 'Time (24-hour)')}<Time24Input value={newTime} onChange={setNewTime}/></label>
-          <label>{text('카테고리', 'Category')}<select value={newCategory} onChange={e=>setNewCategory(e.target.value as PlaceType)}>{PLACE_CATEGORIES.map(t=><option key={t}>{text(t, t==='식사'?'Meal':t==='간식'?'Snack':t==='관광'?'Sightseeing':t==='숙소'?'Stay':t==='교통'?'Transport':'Other')}</option>)}</select></label>
+    <Dialog open={Boolean(copyDraft)} onOpenChange={open=>{if(!open)setCopyDraft(null)}}>
+      <DialogContent className="add-dialog stop-entry sm:max-w-[440px]">
+        <DialogHeader>
+          <DialogTitle>{text('장소 복제','Duplicate place')}</DialogTitle>
+          <DialogDescription>{copyDraft?.name}</DialogDescription>
+        </DialogHeader>
+        {copyDraft&&<>
+          <div className="form-grid two">
+            <label>{text('날짜','Date')}<select value={copyDraft.day} onChange={e=>setCopyDraft({...copyDraft,day:e.target.value as DayKey})}>{itineraryDays.map(day=><option value={day.key} key={day.key}>{formatTripDate(day.date,true,language)}</option>)}</select></label>
+            <label>{text('시간(24시간)','Time (24-hour)')}<Time24Input value={copyDraft.time} onChange={time=>setCopyDraft({...copyDraft,time})}/></label>
+          </div>
+          <label className="memo-field">{text('메모','Note')}<Textarea value={copyDraft.memo} onChange={e=>setCopyDraft({...copyDraft,memo:e.target.value})}/></label>
+          {costValues(copyDraft,peopleCount).total>0&&<label className="copy-cost">
+            <input type="checkbox" checked={includeCost} onChange={e=>setIncludeCost(e.target.checked)}/>
+            {text('예상 경비도 복사','Copy estimated cost')} · {formatMoney(costValues(copyDraft,peopleCount).total,language,currency)}
+          </label>}
+          <DialogFooter><Button variant="outline" onClick={()=>setCopyDraft(null)}>{text('취소','Cancel')}</Button><Button disabled={!isValidTime(copyDraft.time)} onClick={duplicateCard}><Copy/>{text('복제하기','Duplicate')}</Button></DialogFooter>
+        </>}
+      </DialogContent>
+    </Dialog>
+    <Dialog open={addOpen} onOpenChange={open=>{if(!open)cancelAdd()}}>
+      <DialogContent className="add-dialog stop-entry sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>{text('장소 추가','Add a place')}</DialogTitle>
+          <DialogDescription className="sr-only">{text('방문 날짜와 시간을 정하세요.','Choose when to visit.')}</DialogDescription>
+        </DialogHeader>
+        {picked&&<div className="stop-choice"><MapPin/><span><strong>{placeTitle(picked,language)}</strong>
+          <small>{placeAddress(picked,language)}</small></span>
+          <button onClick={()=>{setAddOpen(false);setMapCandidate(null);window.setTimeout(startSearch,180)}}>{text('다시 검색','Change')}</button></div>}
+        <div className="form-grid two">
+          <label>{text('날짜','Date')}<select value={newDay} onChange={e=>setNewDay(e.target.value as DayKey)}>{itineraryDays.map(day=><option value={day.key} key={day.key}>{formatTripDate(day.date,true,language)}</option>)}</select></label>
+          <label>{text('시간(24시간)','Time (24-hour)')}<Time24Input value={newTime} onChange={setNewTime}/></label>
         </div>
-          <label className="place-search-field">{text('장소', 'Place')} <PlacePicker provider={tripSettings.mapProvider} query={query} onQueryChange={(value,userInput)=>{setQuery(value);if(userInput){setPicked(null);if(tripSettings.mapProvider==='osm')setOsmAddQuery('')}}} onEnter={value=>{if(tripSettings.mapProvider==='osm')setOsmAddQuery(value)}} results={addSuggestions.results} value={picked} onPick={async place=>{try{const resolved=await resolveSearchPlace(place,tripSettings.mapProvider,googleKey,language);setPicked(resolved);if(resolved)setQuery(placeTitle(resolved,language))}catch(error){setPlanSaveMessage(error instanceof Error?error.message:text('장소를 확인하지 못했습니다.','Could not load this place.'))}}} searching={addSuggestions.searching} placeholder={text('장소 검색', 'Search places')} selected={Boolean(picked)}/></label>
-        {addSuggestions.error&&query.trim().length>=2&&<div className="inline-notice"><CircleAlert/>{addSuggestions.error}</div>}
-        {picked&&<div className="linked-place"><MapPin/><span><strong>{placeTitle(picked,language)}</strong><small>{placeAddress(picked,language)}</small></span><em>{text('선택됨', 'Selected')}</em></div>}
-        <label className="memo-field">{text('메모', 'Note')} <Textarea value={newMemo} onChange={e=>setNewMemo(e.target.value)} placeholder={text('메뉴, 예약 시간 등', 'Menu, reservation time, etc.')}/></label>
-        <DialogFooter><Button variant="outline" onClick={()=>setAddOpen(false)}>{text('취소', 'Cancel')}</Button><Button onClick={addStop} disabled={!picked||!isValidTime(newTime)}>{text('일정에 추가', 'Add to plan')}</Button></DialogFooter>
+        <fieldset><legend>{text('카테고리','Category')}</legend><div className="stop-kinds">{PLACE_CATEGORIES.map(kind=>{
+          const Icon=categoryIcons[kind];
+          return <button key={kind} aria-pressed={newCategory===kind} onClick={()=>setNewCategory(kind)}>
+            <Icon/>{text(kind,{식사:'Meal',간식:'Snack',관광:'Sightseeing',숙소:'Stay',교통:'Transport',기타:'Other'}[kind])}
+          </button>
+        })}</div></fieldset>
+        <label className="memo-field">{text('메모','Note')}<Textarea rows={2} value={newMemo} onChange={e=>setNewMemo(e.target.value)} placeholder={text('예약 시간, 먹고 싶은 메뉴 등 (선택)','Reservation, what to order… (optional)')}/></label>
+        <DialogFooter><Button variant="outline" onClick={cancelAdd}>{text('취소','Cancel')}</Button><Button onClick={addStop} disabled={!picked||!isValidTime(newTime)}><Plus/>{text('일정에 추가','Add to plan')}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
 
@@ -1666,6 +1839,8 @@ export default function Home(){
               <article data-stop-id={stop.id} className={`stop-card ${draggedId===stop.id?'is-dragging':''} ${dragOverId===stop.id&&draggedId!==stop.id?'is-drag-over':''} ${justMovedId===stop.id?'just-moved':''}`} draggable={canDragCards} onContextMenu={event=>{if(!canDragCards)event.preventDefault()}} onDragStart={()=>{if(canDragCards){draggedIdRef.current=stop.id;setDraggedId(stop.id)}}} onDragOver={event=>{if(!canDragCards)return;event.preventDefault();if(draggedId!==stop.id)setDragOverId(stop.id)}} onDragLeave={()=>setDragOverId(current=>current===stop.id?null:current)} onDrop={()=>{if(canDragCards)reorderByDrop(stop.id)}} onDragEnd={()=>{draggedIdRef.current=null;stopDragAutoScroll();setDraggedId(null);setDragOverId(null)}}>
                 <div className="drag-handle" aria-hidden="true"><GripVertical/></div>
                 <div className="order-pin" style={{background:distancePinColor(stop,dayKeys,tripSettings.viewMode==='distance',distanceBaseIds.includes(stop.id))}}>{index+1}</div>
+                <button className="edit-card-button duplicate-stop" title={text('장소 복제','Duplicate place')}
+                  aria-label={stop.name+text(' 장소 복제',' duplicate place')} onClick={e=>{e.stopPropagation();setIncludeCost(true);setCopyDraft({...stop})}}><Copy/></button>
                 <div className="stop-main">
                   <div className="stop-time"><Clock3 className={reverse?'time-warning':''}/><span className={reverse?'time-warning':''} title={reverse?text('앞 장소보다 시간이 이릅니다.','This time is earlier than the previous stop.'):undefined}>{stop.time}</span><span className="stop-category"><CategoryIcon aria-hidden="true"/>{text(stop.category,stop.category==='식사'?'Meal':stop.category==='간식'?'Snack':stop.category==='관광'?'Sightseeing':stop.category==='숙소'?'Stay':stop.category==='교통'?'Transport':'Other')}</span></div>
                   <strong>{stop.name}</strong>
@@ -1682,20 +1857,34 @@ export default function Home(){
         </div>
         <div className="day-cost-summary" aria-label={`${formatTripDate(dayDates[activeDay],false,language)} ${text('예상 경비 총합','estimated budget total')}`}><div><span>{formatTripDate(dayDates[activeDay],false,language)} {text('예상 경비 총합','estimated budget total')}</span><small>{text('입력한 장소 비용 기준','Based on entered place costs')}</small></div><strong><span><em>{text('개인별','Per person')}</em><Budget value={dayCostSummary.personal} language={language} currency={currency}/></span><span><em>{text('총 비용','Total')}</em><Budget value={dayCostSummary.total} language={language} currency={currency}/></span></strong></div>
         {tripSettings.mapProvider==='naver'&&<FuelEstimate distanceKmValue={routeDistanceTotalKm} fuelEfficiency={tripSettings.fuelEfficiency} fuelPrice={tripSettings.fuelPrice} text={text} language={language}/>}
-        <div className="planner-add-actions"><Button variant="outline" className="wide-add" onClick={()=>setAddOpen(true)}><Plus/>{text('이 날짜에 장소 추가','Add a place to this day')}</Button><Button variant="ghost" className="custom-add-button" onClick={openCustomPin}><MapPin/>{text('지도에 임의 핀 추가','Add a custom map pin')}</Button></div>
+        <div className="planner-add-actions"><Button variant="outline" className="wide-add" onClick={startSearch}><Search/>{text('이 날짜에 장소 추가','Add a place to this day')}</Button><Button variant="ghost" className="custom-add-button" onClick={openCustomPin}><MapPin/>{text('지도에 임의 핀 추가','Add a custom map pin')}</Button></div>
       </aside>
       <section className="map-panel">
         <div className="map-toolbar"><div className="map-toolbar-left"><Sparkles/><span><strong>DAY {Math.max(1,dayKeys.indexOf(activeDay)+1)}</strong></span></div><div className="map-toolbar-right"><button type="button" className="planner-toggle-button" onClick={()=>setPlannerCollapsed(current=>!current)} aria-expanded={!plannerCollapsed} aria-label={plannerCollapsed?text('일정 패널 펼치기','Expand planner'):text('일정 패널 접기','Collapse planner')} title={plannerCollapsed?text('일정 패널 펼치기','Expand planner'):text('일정 접기','Collapse planner')}>{plannerCollapsed?<PanelLeftOpen/>:<PanelLeftClose/>}<span>{plannerCollapsed?text('일정 펼치기','Expand planner'):text('일정 접기','Collapse planner')}</span></button><span className={`naver-badge ${tripSettings.mapProvider==='google'?'google-badge':''} ${tripSettings.mapProvider==='osm'?'osm-badge':''}`}><b>{tripSettings.mapProvider==='google'?'G':tripSettings.mapProvider==='osm'?'O':'N'}</b>{mapProviderName(tripSettings.mapProvider,language)}</span></div></div>
-        <div className="map-place-search"><PlacePicker provider={tripSettings.mapProvider} query={mapQuery} onQueryChange={(value,userInput)=>{setMapQuery(value);if(userInput){setMapSearchCommit('');setMapPicked(null);setMapCandidate(null);setMapResultPlaces([]);if(tripSettings.mapProvider==='osm')setOsmMapQuery(value)}}} onEnter={value=>{if(tripSettings.mapProvider==='osm')setOsmMapQuery(value);void commitMapSearch(value)}} results={mapSuggestions.results} value={mapPicked} onPick={async place=>{try{const resolved=await resolveSearchPlace(place,tripSettings.mapProvider,googleKey,language);setMapPicked(resolved);setMapCandidate(resolved);setMapResultPlaces(resolved?[resolved]:[]);if(resolved)setMapQuery(placeTitle(resolved,language))}catch(error){setPlanSaveMessage(error instanceof Error?error.message:text('장소를 확인하지 못했습니다.','Could not load this place.'))}}} searching={mapSuggestions.searching} placeholder={`${activeDestinationName} ${text('장소 검색','search places')}`} selected={Boolean(mapPicked)}/></div>
+        <PlaceFinder key={JSON.stringify([activeDay,activeDestinationName,tripSettings.mapProvider,searchId])}
+          focusRef={searchInput} onExpand={()=>{if(window.matchMedia('(max-width:820px)').matches)setMapFocused(true)}} destination={activeDestinationName} provider={tripSettings.mapProvider} googleKey={googleKey}
+          onPins={setMapResultPlaces} onCandidate={selectMapCandidate} onCustom={openCustomPin}/>
         {editing&&!editPlaceLinked&&editMapResults.length>0&&<div className="map-edit-search-hint"><MapPin/><span>{text('초록 핀을 눌러 수정할 장소를 선택하세요','Choose the new place from a green pin')}</span></div>}
         {tripSettings.mapProvider==='google'?<GoogleMap {...mapViewProps} apiKey={googleKey}/>:tripSettings.mapProvider==='osm'?<OsmMap {...mapViewProps}/>:<NaverMap {...mapViewProps} clientId={clientId}/>}
-        {mapCandidate&&<div className="map-place-card"><button className="map-card-close" onClick={()=>setMapCandidate(null)} aria-label={text('장소 정보 닫기','Close place info')}>×</button><span>{placeCategory(mapCandidate,language)}</span><strong>{placeTitle(mapCandidate,language)}</strong><p>{placeAddress(mapCandidate,language)}</p>{mapCandidateStop&&(tripSettings.mapProvider==='naver'?<div className="map-candidate-panorama"><div className="candidate-preview-label">{text('로드뷰','Street view')}</div><PanoramaView stop={mapCandidateStop} clientId={clientId}/></div>:<a className="candidate-panorama-link" href={googleStreetViewUrl(mapCandidateStop)} target="_blank" rel="noreferrer"><Navigation/><span><strong>{text('로드뷰 열기','Open Street View')}</strong><small>{text('새 탭에서 거리뷰를 확인할 수 있어요.','Open Street View in a new tab.')}</small></span><ExternalLink/></a>)}<div className="map-candidate-actions"><a href={placeExternalUrl(mapCandidate)} target="_blank" rel="noreferrer">{tripSettings.mapProvider==='naver'?text('네이버지도에서 상세보기','View on Naver Maps'):text('Google 지도에서 상세보기','View on Google Maps')}</a><Button onClick={prepareMapCandidate}><Plus/>{text('이 장소로 결정','Choose this place')}</Button></div></div>}
+        {mapCandidate&&!editing&&!addOpen&&!customPinOpen&&<section className="map-place-card finder-preview">
+          <button className="map-card-close" onClick={()=>setMapCandidate(null)} aria-label={text('장소 정보 닫기','Close place info')}><X size={18}/></button>
+          <span>{placeCategory(mapCandidate,language)}</span>
+          <strong>{placeTitle(mapCandidate,language)}</strong><p>{placeAddress(mapCandidate,language)}</p>
+          <nav>
+            <a href={placeExternalUrl(mapCandidate)} target="_blank" rel="noreferrer"><ExternalLink/>{tripSettings.mapProvider==='naver'?text('네이버 지도','Naver Maps'):text('구글 지도','Google Maps')}</a>
+            {mapCandidateStop&&(tripSettings.mapProvider==='naver'?
+              <button aria-expanded={streetOpen} onClick={()=>setStreetOpen(!streetOpen)}><Navigation/>{streetOpen?text('닫기','Close'):text('로드뷰','Street view')}</button>
+              :<a href={googleStreetViewUrl(mapCandidateStop)} target="_blank" rel="noreferrer"><Navigation/>{text('로드뷰','Street view')}</a>)}
+            <Button onClick={prepareMapCandidate}><Plus/>{text('이 장소로 결정','Choose place')}</Button>
+          </nav>
+          {streetOpen&&mapCandidateStop&&tripSettings.mapProvider==='naver'&&<div className="map-candidate-panorama"><PanoramaView stop={mapCandidateStop} clientId={clientId}/></div>}
+        </section>}
       </section>
     </section>
 
     {(tripSettings.viewMode!=='distance'||distanceDetailOpen)&&<Sheet open={Boolean(selected)} onOpenChange={open=>{if(!open){setSelected(null);setDistanceDetailOpen(false)}}}><SheetContent className="place-sheet sm:max-w-[430px]">{selected&&<><SheetHeader><div className="sheet-eyebrow"><span style={{background:dayColor(selected.day,dayKeys)}}>{stops.filter(s=>s.day===selected.day).findIndex(s=>s.id===selected.id)+1}</span>{formatTripDate(dayDates[selected.day],false,language)} · {selected.time} · {text(selected.category,selected.category==='식사'?'Meal':selected.category==='간식'?'Snack':selected.category==='관광'?'Sightseeing':selected.category==='숙소'?'Stay':selected.category==='교통'?'Transport':'Other')}</div><SheetTitle>{selected.name}</SheetTitle><SheetDescription>{selected.address}</SheetDescription></SheetHeader><div className="sheet-body"><div className="section-title"><span>{text('거리뷰','Street view')}</span><small>{mapProviderName(tripSettings.mapProvider,language)}</small></div>{tripSettings.mapProvider==='naver'?<PanoramaView stop={selected} clientId={clientId}/>:<a className="panorama-external-link" href={googleStreetViewUrl(selected)} target="_blank" rel="noreferrer"><Navigation/><span><strong>{text('Google 지도에서 스트리트뷰 열기','Open Street View in Google Maps')}</strong><small>{text('촬영된 거리뷰가 없는 곳은 일반 지도로 열릴 수 있어요.','Places without Street View coverage may open as a regular map.')}</small></span><ExternalLink/></a>} {selected.memo&&<div className="place-note"><span>{text('메모','Note')}</span><p>{selected.memo}</p></div>}<a className={`naver-link ${tripSettings.mapProvider==='naver'?'':'google-link'}`} href={stopExternalUrl(selected,tripSettings.mapProvider)} target="_blank" rel="noreferrer"><span><b>{tripSettings.mapProvider==='naver'?'N':'G'}</b>{tripSettings.mapProvider==='naver'?text('네이버지도에서 상세보기','View on Naver Maps'):text('Google 지도에서 상세보기','View on Google Maps')}</span><ExternalLink/></a><Button variant="outline" className="location-edit-button" onClick={startLocationEdit}><MapPin/>{text('위치 임의 수정','Edit location')}</Button><Button variant="destructive" className="delete-button" onClick={removeSelected}><Trash2/>{text('이 장소 삭제','Delete place')}</Button></div></>}</SheetContent></Sheet>}
 
-    <Dialog modal={false} disablePointerDismissal open={Boolean(editing)} onOpenChange={open=>{if(!open)closeEdit()}}><DialogContent customPosition showOverlay={false} className="edit-dialog edit-map-dialog sm:max-w-[500px]">{editDraft&&<><DialogHeader><DialogTitle>{text('장소 수정','Edit place')}</DialogTitle><DialogDescription>{text('검색 목록이나 지도에 표시된 초록 핀을 눌러 장소를 바꿀 수 있어요.','Choose a result from the list or a green pin on the map.')}</DialogDescription></DialogHeader><div className="edit-grid"><label>{text('장소','Place')} <PlacePicker numbered provider={tripSettings.mapProvider} query={editQuery} onQueryChange={(value,userInput)=>{setEditQuery(value);if(userInput){setEditPlaceLinked(false);setEditMapResults([]);if(tripSettings.mapProvider==='osm')setOsmEditQuery('')}}} onEnter={value=>{if(tripSettings.mapProvider==='osm')setOsmEditQuery(value)}} results={editSuggestions.results} value={null} onPick={pickEditPlace} searching={editSuggestions.searching} placeholder={text('장소 검색','Search places')} selected={editPlaceLinked}/></label>{editSuggestions.error&&editQuery.trim().length>=2&&!editPlaceLinked&&<div className="inline-notice"><CircleAlert/>{editSuggestions.error}</div>}<div className={`linked-place ${editPlaceLinked?'':'unlinked'}`}><MapPin/><span><strong>{editDraft.name}</strong><small>{editDraft.address}</small></span><em>{editPlaceLinked?text('선택됨','Selected'):editMapResults.length?text(`지도에 ${editMapResults.length}개 표시됨`,`${editMapResults.length} on map`):text('장소를 골라주세요','Choose a place')}</em></div><div className="form-grid two"><label>{text('시간(24시간)','Time (24-hour)')}<Time24Input value={editDraft.time} onChange={time=>setEditDraft({...editDraft,time})}/></label><label>{text('카테고리','Category')}<select value={editDraft.category} onChange={e=>setEditDraft({...editDraft,category:e.target.value as PlaceType})}>{PLACE_CATEGORIES.map(t=><option key={t}>{text(t, t==='식사'?'Meal':t==='간식'?'Snack':t==='관광'?'Sightseeing':t==='숙소'?'Stay':t==='교통'?'Transport':'Other')}</option>)}</select></label></div><label>{text('메모','Note')}<Textarea value={editDraft.memo} onChange={e=>setEditDraft({...editDraft,memo:e.target.value})} placeholder={text('메모를 남겨보세요','Leave a note')}/></label></div><DialogFooter><Button variant="outline" onClick={closeEdit}>{text('취소','Cancel')}</Button><Button onClick={saveEdit} disabled={!editPlaceLinked||!isValidTime(editDraft.time)}>{text('저장','Save')}</Button></DialogFooter></>}</DialogContent></Dialog>
+    <Dialog modal={false} disablePointerDismissal open={Boolean(editing)} onOpenChange={open=>{if(!open)closeEdit()}}><DialogContent customPosition showOverlay={false} className="edit-dialog edit-map-dialog sm:max-w-[500px]">{editDraft&&<><DialogHeader><DialogTitle>{text('장소 수정','Edit place')}</DialogTitle><DialogDescription>{text('검색 목록이나 지도에 표시된 초록 핀을 눌러 장소를 바꿀 수 있어요.','Choose a result from the list or a green pin on the map.')}</DialogDescription></DialogHeader><div className="edit-grid"><label>{text('장소','Place')} <PlacePicker numbered provider={tripSettings.mapProvider} query={editQuery} onQueryChange={(value,userInput)=>{setEditQuery(value);if(userInput){setEditPlaceLinked(false);setEditMapResults([]);}}} results={editSuggestions.results} value={null} onPick={pickEditPlace} searching={editSuggestions.searching} placeholder={text('장소 검색','Search places')} selected={editPlaceLinked}/></label>{editSuggestions.error&&editQuery.trim().length>=2&&!editPlaceLinked&&<div className="inline-notice"><CircleAlert/>{editSuggestions.error}</div>}<div className={`linked-place ${editPlaceLinked?'':'unlinked'}`}><MapPin/><span><strong>{editDraft.name}</strong><small>{editDraft.address}</small></span><em>{editPlaceLinked?text('선택됨','Selected'):editMapResults.length?text(`지도에 ${editMapResults.length}개 표시됨`,`${editMapResults.length} on map`):text('장소를 골라주세요','Choose a place')}</em></div><div className="form-grid two"><label>{text('시간(24시간)','Time (24-hour)')}<Time24Input value={editDraft.time} onChange={time=>setEditDraft({...editDraft,time})}/></label><label>{text('카테고리','Category')}<select value={editDraft.category} onChange={e=>setEditDraft({...editDraft,category:e.target.value as PlaceType})}>{PLACE_CATEGORIES.map(t=><option key={t}>{text(t, t==='식사'?'Meal':t==='간식'?'Snack':t==='관광'?'Sightseeing':t==='숙소'?'Stay':t==='교통'?'Transport':'Other')}</option>)}</select></label></div><label>{text('메모','Note')}<Textarea value={editDraft.memo} onChange={e=>setEditDraft({...editDraft,memo:e.target.value})} placeholder={text('메모를 남겨보세요','Leave a note')}/></label></div><DialogFooter><Button variant="outline" onClick={closeEdit}>{text('취소','Cancel')}</Button><Button onClick={saveEdit} disabled={!editPlaceLinked||!isValidTime(editDraft.time)}>{text('저장','Save')}</Button></DialogFooter></>}</DialogContent></Dialog>
 
     <Dialog open={editPasswordPromptOpen} onOpenChange={open=>{if(!open){setEditPasswordPromptOpen(false);setEditPasswordPromptError('')}}}><DialogContent className="password-dialog sm:max-w-[420px]"><DialogHeader><DialogTitle>{text('편집 비밀번호가 필요해요','Editing password required')}</DialogTitle><DialogDescription>{text('이 계획을 수정하려면 편집 비밀번호를 입력하세요.','Enter the editing password to change this plan.')}</DialogDescription></DialogHeader><label>{text('편집 비밀번호','Editing password')}<Input type="password" value={editPasswordPrompt} onChange={e=>setEditPasswordPrompt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void unlockEditPlan()}} placeholder={text('편집 비밀번호','Editing password')}/></label>{editPasswordPromptError&&<div className="inline-notice"><CircleAlert/>{editPasswordPromptError}</div>}<DialogFooter><Button variant="outline" onClick={()=>setEditPasswordPromptOpen(false)}>{text('취소','Cancel')}</Button><Button onClick={unlockEditPlan} disabled={!editPasswordPrompt}>{text('편집 권한 확인','Check edit access')}</Button></DialogFooter></DialogContent></Dialog>
 
