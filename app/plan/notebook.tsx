@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { NotebookPen, Backpack, Package, AlignLeft, Plus, Minus, X, Check, Undo2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { tr, useLanguage } from '@/lib/i18n';
@@ -11,6 +11,7 @@ import { MemoEditor } from './memo';
 const empty:TripNotebook = {memo:'',packing:[],stock:[]};
 type Section = keyof TripNotebook;
 type Props = {
+  planId: string|null;
   book?: TripNotebook;
   editable: boolean;
   saving: boolean;
@@ -18,7 +19,22 @@ type Props = {
   onSave: ()=>void;
 };
 
-export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Props){
+const packingKey=(id:string|null)=>'route-note-packing:'+(id??'draft');
+export function moveDraftPacking(id:string){
+  try{
+    const saved=localStorage.getItem(packingKey(null));
+    if(saved)localStorage.setItem(packingKey(id),saved);
+    localStorage.removeItem(packingKey(null));
+  }catch{ /* Local storage may be unavailable. */ }
+}
+function readChecks(key:string):string[]{
+  try{
+    const data=JSON.parse(localStorage.getItem(key)??'[]');
+    if(Array.isArray(data))return data.filter(id=>typeof id==='string');
+  }catch{ /* Keep the checklist usable in memory. */ }
+  return [];
+}
+export function NotebookButton({planId,book=empty,editable,saving,onChange,onSave}:Props){
   const {language}=useLanguage();
   const t=(ko:string,en:string)=>tr(language,ko,en);
   const [open,setOpen]=useState(false);
@@ -27,7 +43,33 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
   const input=useRef<HTMLInputElement>(null);
   const pending=page!=='memo'&&!!draft[page].trim()&&book[page].length<100;
   const [undo,setUndo]=useState<{page:Section;name:string;before:TripNotebook}|null>(null);
-  const packed=book.packing.filter(item=>item.done).length;
+  const key=packingKey(planId);
+  const [checked,setChecked]=useState<string[]>([]);
+  const [temporary,setTemporary]=useState(false);
+  useEffect(()=>{
+    const refresh=()=>setChecked(readChecks(key));
+    const sync=(event:StorageEvent)=>{if(event.key===key||event.key===null)refresh()};
+    refresh();
+    window.addEventListener('storage',sync);
+    return ()=>window.removeEventListener('storage',sync);
+  },[key]);
+  // A legacy list can contain several items with the same name.
+  const seen=new Map<string,number>();
+  const ids=book.packing.map(({id,name})=>{
+    if(id)return id;
+    const n=seen.get(name)??0;
+    seen.set(name,n+1);
+    return 'legacy:'+n+':'+name;
+  });
+  const packed=ids.filter(id=>checked.includes(id)).length;
+  const toggle=(id:string)=>{
+    const next=checked.includes(id)?checked.filter(x=>x!==id):[...checked,id].slice(-200);
+    setChecked(next);
+    try{
+      localStorage.setItem(key,JSON.stringify(next));
+      setTemporary(false);
+    }catch{setTemporary(true)}
+  };
   const total=book.packing.length;
   const pages=[
     {id:'packing',title:t('준비물','Packing'),Icon:Backpack},
@@ -42,7 +84,7 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
     if(!editable||page==='memo'||book[page].length>=100)return;
     const name=draft[page].trim();
     if(!name)return;
-    if(page==='packing')update({packing:[{name,done:false},...book.packing]});
+    if(page==='packing')update({packing:[{name,id:crypto.randomUUID()},...book.packing]});
     else update({stock:[{name,count:1},...book.stock]});
     setDraft({...draft,[page]:''});
     input.current?.focus();
@@ -52,7 +94,6 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
   const name=t('여행 메모','Trip notes');
   return <>
     <button className="book-launch" onClick={()=>setOpen(true)}><NotebookPen/>{name}
-      {total>0&&<b>{packed}/{total}</b>}
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className={page==='memo'?'trip-book writing-open':'trip-book'} initialFocus={false}>
@@ -64,6 +105,7 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
           <small>{book.memo.length} / 5000</small>
         </div>:<section key={page}>
           {page==='packing'&&total>0&&<div className="book-progress">
+            <span>{temporary?t('일시 저장','Session only'):t('내 준비물','My packing')}</span>
             <progress value={packed} max={total} aria-label={t('준비한 짐','Packed')}/>
             {packed===total?t('모두 챙겼어요!','All packed!'):t(packed+' / '+total+'개 준비',packed+' / '+total+' packed')}
           </div>}
@@ -81,9 +123,9 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
               {page==='packing'?t('준비물 없음','No items'):t('물품 없음','No supplies')}
             </li>}
             {book[page].map((item,i)=><li key={i}>
-              {'done' in item?<button className="book-check" aria-pressed={item.done} disabled={!editable}
-                onClick={()=>update({packing:book.packing.map((row,j)=>i===j?{...row,done:!row.done}:row)})}>
-                <i>{item.done&&<Check/>}</i><span>{item.name}</span></button>
+              { !('count' in item)?<button className="book-check" aria-pressed={checked.includes(ids[i])}
+                onClick={()=>toggle(ids[i])}>
+                <i>{checked.includes(ids[i])&&<Check/>}</i><span>{item.name}</span></button>
               :<><span>{item.name}</span><div className="book-stepper" data-empty={item.count===0}>
                 {editable&&<button aria-label={item.name+t(' 줄이기',' decrease')} disabled={!item.count} onClick={()=>count(i,item.count-1)}><Minus/></button>}
                 <input aria-label={item.name+t(' 수량',' quantity')} inputMode="numeric" maxLength={4} readOnly={!editable} value={item.count}

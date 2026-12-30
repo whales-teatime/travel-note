@@ -176,8 +176,9 @@ await test('spreadsheet notes retain empty cells, quoted line breaks and surroun
  assert.equal(loaded.notebook.memo,memo);assert.equal(loaded.stops[0].memo,memo);
 });
 await test('trip notebook stays out of listings, survives legacy saves and copies, and respects editing rights',async()=>{
- const notebook={memo:'예약 번호',packing:[{name:'여권',done:true}],stock:[{name:'생수',count:0}]};
- const p=(await call('POST',null,{...base,notebook,editPolicy:'owner'})).body;
+ const notebook={memo:'예약 번호',packing:[{name:'여권'},{name:'여권',id:'second'}],stock:[{name:'생수',count:0}]};
+ const legacy={...notebook,packing:notebook.packing.map(item=>({...item,done:true}))};
+ const p=(await call('POST',null,{...base,notebook:legacy,editPolicy:'owner'})).body;
  assert.deepEqual((await call('GET',p.id)).body.plan.notebook,notebook);
  assert.equal(JSON.stringify((await call('GET',null)).body).includes('예약 번호'),false);
  assert.equal((await call('PUT',p.id,{...base,baseVersion:1,notebook})).status,403);

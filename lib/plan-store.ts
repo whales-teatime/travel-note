@@ -36,7 +36,7 @@ export type PlanDestination = {
 
 export type TripNotebook = {
   memo: string;
-  packing: { name: string; done: boolean }[];
+  packing: { name: string; id?: string }[];
   stock: { name: string; count: number }[];
 };
 
@@ -46,7 +46,8 @@ function validNotebook(value: unknown): value is TripNotebook {
   const validName = (name: unknown) => typeof name === 'string' && name.length <= 80 && !!name.trim();
   return typeof memo === 'string' && memo.length <= 5000
     && Array.isArray(packing) && packing.length <= 100
-    && packing.every(item => validName(item?.name) && typeof item.done === 'boolean')
+    && packing.every(item => validName(item?.name) && (item.id === undefined || (typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(item.id))))
+    && new Set(packing.flatMap(item=>item.id?[item.id]:[])).size === packing.filter(item=>item.id).length
     && Array.isArray(stock) && stock.length <= 100
     && stock.every(item => validName(item?.name) && Number.isInteger(item.count) && item.count >= 0 && item.count <= 9999);
 }
@@ -345,10 +346,15 @@ export function sanitizePlan(value: unknown): PlanInput | null {
   if (book !== undefined && !validNotebook(book)) return null;
   const notebook = book && {
     memo: book.memo,
-    packing: book.packing.map(({ name, done }) => ({ name, done })),
+    packing: sharedPacking(book.packing),
     stock: book.stock.map(({ name, count }) => ({ name, count })),
   };
   return { title, destination, startDate, endDate, people, editPolicy, mapProvider, viewMode, distanceBaseIds, fuelEfficiency, fuelPrice, destinations, stops, notebook };
+}
+
+function sharedPacking(items:TripNotebook['packing']){
+  // Older plans may have a shared done flag. Never return or persist it on edits.
+  return items.map(({name,id})=>id?{name,id}:{name});
 }
 
 export function publicPlan(row: Record<string, unknown>) {
@@ -384,9 +390,11 @@ export function publicPlan(row: Record<string, unknown>) {
 }
 
 export function fullPlan(row: Record<string, unknown>) {
+  const notebook:TripNotebook|undefined=row.notebook_json?JSON.parse(textValue(row.notebook_json)):undefined;
+  if(notebook)notebook.packing=sharedPacking(notebook.packing);
   return {
     ...publicPlan(row),
-    notebook: row.notebook_json ? JSON.parse(textValue(row.notebook_json)) as TripNotebook : undefined,
+    notebook,
     destinations: (() => {
       try { return JSON.parse(textValue(row.destinations_json, '[]')) as PlanDestination[]; } catch { return []; }
     })(),
