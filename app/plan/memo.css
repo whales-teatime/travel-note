@@ -1,5 +1,5 @@
 .memo-editor,.memo-content,.memo-scroll,.book-writing,.place-note,.memo-pane{min-width:0;max-width:100%}
-.trip-book.writing-open[data-slot=dialog-content]{width:min(840px,calc(100vw - 24px))}
+.trip-book.writing-open[data-slot=dialog-content]{width:min(1180px,calc(100vw - 32px));height:min(830px,calc(100dvh - 32px))}
 .memo-editor,.memo-pane{display:flex;flex-direction:column;gap:6px;min-height:0}
 .memo-editor.memo-full{flex:1}
 .memo-head{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#446351;min-height:32px}
@@ -14,14 +14,14 @@
 .memo-editor .memo-right textarea{background:#f5faf7;border-color:#d6e4db;white-space:pre}
 .memo-editor .memo-pane textarea:focus{outline:2px solid #77af91;outline-offset:-2px}
 .memo-content{font-size:14px;line-height:1.6;font-weight:400;color:#30473c;margin-top:6px}
-.memo-content>:only-child{grid-column:1/-1}
+.memo-content>:last-child:not(.memo-prose + .memo-scroll){grid-column:1/-1}
 .memo-prose{white-space:pre-wrap;overflow-wrap:anywhere;padding:9px;background:#fffcf3;border-radius:10px}
 .memo-content>*{max-height:200px;overflow:auto}
 .memo-scroll{overflow:auto;border:1px solid #d7e4dc;border-radius:10px;background:#fff;touch-action:pan-x pan-y;user-select:text}
-.memo-scroll table{width:100%;border-collapse:collapse;color:#274637;font:13px/1.5 system-ui;font-variant-numeric:tabular-nums}
+.memo-scroll table{width:100%;border-collapse:collapse;color:#274637;font:12px/1.4 system-ui;font-variant-numeric:tabular-nums}
 .memo-scroll tr:nth-child(odd){background:#f3f9f5}
-.memo-scroll td{padding:8px 10px;min-width:55px;width:auto;white-space:pre;vertical-align:top;border:1px solid #e0ebe3}
-.memo-scroll td:empty{height:34px}
+.memo-scroll td{padding:4px 6px;min-width:38px;width:auto;white-space:pre;vertical-align:top;border:1px solid #e0ebe3}
+.memo-scroll td:empty{height:24px}
 .memo-scroll tr:first-child td{border-top:0}
 .memo-scroll tr:last-child td{border-bottom:0}
 .memo-scroll td:first-child{border-left:0}
@@ -29,7 +29,7 @@
 
 .stop-main,.place-note{container-type:inline-size}
 .stop-main>.memo-content{font-size:12px}
-.stop-main .memo-scroll td{padding:5px 7px;font-size:12px;min-width:42px}
+.stop-main .memo-scroll td{padding:3px 5px;font-size:11px;min-width:34px}
 .stop-main .memo-content>*{max-height:132px}
 @container(max-width:310px){.memo-content{grid-template-columns:minmax(0,1fr);gap:5px}}
 @media(max-width:820px){.memo-editor .memo-pane textarea{font-size:16px}}
@@ -47,18 +47,18 @@
 .memo-right .sheet-tools svg{width:14px;height:14px}
 .memo-right .sheet-grid{overscroll-behavior:contain;scroll-padding:26px 0 0 30px}
 .sheet-grid table{border-collapse:separate;border-spacing:0}
-.sheet-grid th{background:#eef4f1;height:24px;min-width:28px;font:600 11px system-ui;color:#60776a;position:sticky;top:0;z-index:1;border-right:1px solid #dce6df;border-bottom:1px solid #dce6df;text-align:center}
+.sheet-grid th{background:#eef4f1;height:21px;min-width:24px;font:600 10px system-ui;color:#60776a;position:sticky;top:0;z-index:1;border-right:1px solid #dce6df;border-bottom:1px solid #dce6df;text-align:center}
 .sheet-grid th:first-child{left:0}
 .sheet-grid thead th:first-child{z-index:2}
 .sheet-grid tbody th{top:auto}
 .sheet-grid th[data-current=true]{background:#d2ebdd;color:#11673d}
-.sheet-grid table td{min-width:92px;padding:0;background:white;border:0;border-right:1px solid #e1ebe5;border-bottom:1px solid #e1ebe5}
+.sheet-grid table td{min-width:64px;padding:0;background:white;border:0;border-right:1px solid #e1ebe5;border-bottom:1px solid #e1ebe5}
 .sheet-grid td[data-active=true]{outline:2px solid #258359;outline-offset:-2px;background:#f1fff7}
-.memo-editor .memo-pane .sheet-grid textarea{display:block;background:transparent;width:100%;min-width:0;min-height:36px;max-height:106px;field-sizing:fixed;height:38px;padding:7px;border:none;border-radius:0;outline:0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 system-ui;box-shadow:none}
+.memo-editor .memo-pane .sheet-grid textarea{display:block;background:transparent;width:100%;min-width:0;min-height:26px;max-height:106px;field-sizing:fixed;height:27px;padding:4px 5px;border:none;border-radius:0;outline:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 system-ui;box-shadow:none}
 .memo-field .memo-panes:has(.sheet-tools){height:222px}
 .memo-left textarea,.memo-prose{tab-size:5}
 @media(max-width:820px){
-  .memo-editor .memo-pane .sheet-grid textarea{font-size:16px}
+  .memo-editor .memo-pane .sheet-grid textarea:focus{font-size:16px}
 }
 @media(max-width:520px){
   .memo-panes:has(.sheet-tools){grid-template-rows:minmax(90px,1fr) minmax(180px,2fr)}
@@ -71,7 +71,34 @@
 .edit-map-dialog .edit-grid>*{min-width:0}
 .memo-right .sheet-grid{contain:inline-size}
 .sheet-grid table td{vertical-align:middle}
-.memo-editor .memo-pane .sheet-grid textarea{width:100%;min-width:86px}
+.memo-editor .memo-pane .sheet-grid textarea{width:100%;min-width:60px}
 @supports(field-sizing:content){
-  .memo-editor .memo-pane .sheet-grid textarea{field-sizing:content;height:auto;max-width:160px}
+  .memo-editor .memo-pane .sheet-grid textarea{field-sizing:content;height:auto;max-width:134px}
+}
+
+.memo-content .memo-read-expand,.memo-screen .screen-bar button{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:9px;background:#edf7f1;color:#166545;font-size:12px;font-weight:700;cursor:pointer;min-height:32px;padding:0 10px}
+.memo-content .memo-read-expand{grid-column:1/-1;justify-self:end;min-height:26px;padding:0 6px;margin-bottom:-5px}
+.memo-editor .memo-head button{padding:0 7px;white-space:nowrap}
+.memo-editor .memo-head button+.sheet-expand{margin-left:0}
+.memo-screen[data-slot=dialog-content]{width:calc(100vw - 24px);height:calc(100dvh - 24px);max-width:none;max-height:none;display:flex;flex-direction:column;gap:10px;padding:16px 20px;z-index:1500;background:#fff;color:#19382a;overflow:hidden}
+.memo-screen .screen-bar{display:flex;gap:8px;align-items:center}
+.memo-screen [data-slot=dialog-title]{font-size:18px;margin-right:auto}
+.memo-screen .screen-bar button:last-child{color:white;background:#176746}
+.memo-read-expand svg,.screen-bar svg{width:15px;height:15px}
+.screen-body,.screen-body .memo-editor{display:flex;min-height:0;flex:1;min-width:0}
+.screen-body[data-table=true] .memo-left,.screen-body[data-table=true] .memo-right>.memo-head:has(:only-child){display:none}
+.screen-body[data-table=true] .memo-editor .memo-panes{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0}
+.memo-screen .sheet-tools{max-width:385px;width:100%;align-self:flex-end}
+.memo-screen .memo-right textarea,.memo-editor .memo-pane .sheet-grid textarea{box-sizing:border-box}
+.memo-screen .sheet-grid table{width:max-content;min-width:min(100%,420px)}
+.memo-screen .sheet-grid td{width:86px}
+.memo-screen.memo-reader .memo-scroll{flex:1;min-height:0}
+.memo-screen.memo-reader .memo-prose{overflow:auto;max-height:30%}
+@media(max-width:520px){
+  .memo-screen[data-slot=dialog-content]{width:100vw;height:100dvh;padding:10px;border-radius:0}
+  .memo-screen [data-slot=dialog-title]{font-size:15px}
+  .memo-screen .screen-bar button{padding:0 8px}
+  .memo-screen .sheet-grid td{width:66px}
+  .memo-screen .sheet-grid table{min-width:100%}
+  .memo-screen .memo-full .memo-panes{grid-template-rows:minmax(0,1fr) minmax(0,3fr);min-height:0}
 }

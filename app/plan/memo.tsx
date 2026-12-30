@@ -1,8 +1,9 @@
 'use client';
 
 import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
-import { AlignLeft, Table2, Undo2, Plus, Minus } from 'lucide-react';
+import { AlignLeft, Table2, Undo2, Plus, Minus, Maximize2, Minimize2 } from 'lucide-react';
 import { useLanguage, tr } from '@/lib/i18n';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { clipboardRows, columnLabel, placeCells, readSheet, writeSheet } from '@/lib/memo-table';
 import './memo.css';
@@ -15,7 +16,18 @@ function Grid({rows}:{rows:string[][]}){
 
 export function MemoContent({value}:{value:string}){
   const {note,rows}=useMemo(()=>readSheet(value),[value]);
+  const {language}=useLanguage();
+  const [wide,setWide]=useState(false);
+  const label=tr(language,'메모 크게 보기','Expand note');
   return <div className="memo-content">
+    <button type="button" className="memo-read-expand" aria-label={label} title={label} onClick={()=>setWide(true)}><Maximize2/></button>
+    <Dialog open={wide} onOpenChange={setWide}>
+      <DialogContent className="memo-screen memo-reader" initialFocus={false}>
+        <DialogTitle>{tr(language,'메모','Note')}</DialogTitle>
+        {note&&<div className="memo-prose">{note}</div>}
+        {rows.length>0&&<Grid rows={rows}/>}
+      </DialogContent>
+    </Dialog>
     {note&&<div className="memo-prose">{note}</div>}
     {rows.length>0&&<Grid rows={rows}/>}
   </div>
@@ -26,6 +38,7 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
   const {language}=useLanguage();
   const t=(ko:string,en:string)=>tr(language,ko,en);
   const {note,rows}=useMemo(()=>readSheet(value),[value]);
+  const [mode,setMode]=useState<'both'|'table'|null>(null);
   const [warning,setWarning]=useState(false);
   const [selection,select]=useState([0,0]);
   const [undo,setUndo]=useState<{rows:string[][];at:number[]}|null>(null);
@@ -84,10 +97,14 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
   ] as const;
   // Avoid expanding a sparse imported table to millions of blank inputs.
   const compact=width*rows.length>5000;
-  return <div className={'memo-editor '+(large?'memo-full':'memo-field')}>
+  const expand=t('메모 크게 보기','Expand note');
+  const zoom=t('표 크게 보기','Expand table');
+  const editor=<div className={'memo-editor '+(large||mode?'memo-full':'memo-field')}>
     <div className="memo-panes">
       <div className="memo-pane memo-left">
-        <div className="memo-head"><AlignLeft/>{t('메모','Note')}</div>
+        <div className="memo-head"><AlignLeft/>{t('메모','Note')}
+          {!mode&&<button type="button" aria-label={expand} title={expand} onClick={()=>setMode('both')}><Maximize2/>{t('크게 보기','Expand')}</button>}
+        </div>
         <Textarea aria-label={title} readOnly={readOnly} rows={3} value={note}
           onChange={e=>update(e.target.value,rows)}/>
       </div>
@@ -98,6 +115,7 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
           }}><Undo2/>{t('되돌리기','Undo')}</button>}
           {!readOnly&&!rows.length&&<button type="button" onClick={()=>replace([['',''],['','']],0,0)}>
             <Plus/>{t('표 만들기','New table')}</button>}
+          {!mode&&<button type="button" className="sheet-expand" title={zoom} aria-label={zoom} onClick={()=>setMode('table')}><Maximize2/></button>}
         </div>
         {readOnly?<Grid rows={rows}/>:<>
             {rows.length>0&&<div className="sheet-tools">
@@ -140,4 +158,20 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
     </div>
     {warning&&<output>{t('메모와 표를 합쳐 5,000자까지 저장할 수 있어요.','Notes and table are limited to 5,000 characters combined.')}</output>}
   </div>
+
+  return <>
+    {!mode&&editor}
+    <Dialog open={!!mode} onOpenChange={open=>{if(!open)setMode(null)}}>
+      <DialogContent className="memo-screen" initialFocus={false} showCloseButton={false}>
+        <div className="screen-bar">
+          <DialogTitle>{mode==='table'?table:title}</DialogTitle>
+          <button type="button" onClick={()=>setMode(mode==='table'?'both':'table')}>
+            {mode==='table'?<AlignLeft/>:<Table2/>}{mode==='table'?t('함께 보기','Show both'):t('표만 보기','Table only')}
+          </button>
+          <button type="button" onClick={()=>setMode(null)}><Minimize2/>{t('접기','Collapse')}</button>
+        </div>
+        <div className="screen-body" data-table={mode==='table'}>{mode&&editor}</div>
+      </DialogContent>
+    </Dialog>
+  </>
 }
