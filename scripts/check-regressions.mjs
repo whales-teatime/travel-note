@@ -103,6 +103,18 @@ await test('pin color, distance bases, fuel and multi-destination survive save a
  assert.equal(loaded.stops[0].pinColor,'#abc123');assert.equal(loaded.stops[0].costTotal,75000);assert.deepEqual(loaded.distanceBaseIds,['one']);assert.equal(loaded.fuelEfficiency,15.5);assert.equal(loaded.destinations.length,2);
  const copy=await call('POST',p.id,{action:'duplicate'});assert.equal(copy.status,201);assert.equal(copy.body.plan.editPolicy,'all');assert.equal(copy.body.plan.editPasswordProtected,false);assert.deepEqual(copy.body.plan.stops,loaded.stops);
 });
+await test('sheet editing keeps plain clipboard text independent of cells',async()=>{
+ const {readSheet,writeSheet,placeCells,clipboardRows,columnLabel}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
+ const note='A\tB\n1\t2\n';
+ const rows=clipboardRows('A\tB\r\n1\t"두\n줄"\r\n');
+ assert.deepEqual(rows,[['A','B'],['1','두\n줄']]);
+ assert.deepEqual(readSheet('A\tB\n1\t2'),{note:'',rows:[['A','B'],['1','2']]});
+ for(const grid of [[],rows,[['']],[['"값"'],['줄\n바꿈']],[['',''],['','']],placeCells(rows,[['수정','추가']],1,1)]){
+   for(const text of [note,'','예약'])assert.deepEqual(readSheet(writeSheet({note:text,rows:grid})),{note:text,rows:grid});
+ }
+ assert.equal(columnLabel(26),'AA');
+ assert.deepEqual(placeCells(rows,[['수정','추가']],1,1),[['A','B'],['1','수정','추가']]);
+});
 await test('spreadsheet notes retain empty cells, quoted line breaks and surrounding text',async()=>{
  const {memoBlocks,splitMemo,joinMemo}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
  const memo='메모\n\t품목\t수량\n1\t"사과\n배"\t2\n2\t물\t\n끝';
