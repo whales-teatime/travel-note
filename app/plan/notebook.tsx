@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { tr, useLanguage } from '@/lib/i18n';
 import type { TripNotebook } from '@/lib/plan-store';
 import './notebook.css';
+import { MemoEditor } from './memo';
 
 const empty:TripNotebook = {memo:'',packing:[],stock:[]};
 type Section = keyof TripNotebook;
@@ -59,7 +60,7 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
           <DialogDescription>{editable?t('계획을 열 수 있는 사람에게 보여요.','Visible to everyone who can view this plan.'):t('보기 전용','View only')}</DialogDescription></header>
         <nav>{pages.map(({id,title,Icon})=><button key={id} aria-pressed={page===id} onClick={()=>setPage(id)}><Icon/>{title}</button>)}</nav>
         {page==='memo'?<div className="book-writing">
-          <textarea aria-label={name} maxLength={5000} placeholder={t('예약 시간, 장보기 목록, 잊지 말아야 할 것들…','Reservations, shopping lists, reminders…')} readOnly={!editable} value={book.memo} onChange={e=>update({memo:e.target.value})}/>
+          <MemoEditor large placeholder={t('예약 시간, 장보기 목록, 잊지 말아야 할 것들…','Reservations, shopping lists, reminders…')} readOnly={!editable} value={book.memo} onChange={memo=>update({memo})}/>
           <small>{book.memo.length} / 5000</small>
         </div>:<section key={page}>
           {page==='packing'&&total>0&&<div className="book-progress">

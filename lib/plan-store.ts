@@ -269,7 +269,7 @@ export function sanitizeStops(value: unknown, startDate = '', endDate = ''): Pla
       time,
       name: textValue(source.name).trim().slice(0, 200),
       category: textValue(source.category, '기타').slice(0, 30),
-      memo: textValue(source.memo).slice(0, 1000),
+      memo: textValue(source.memo).slice(0, 5000),
       address: textValue(source.address).slice(0, 400),
       lat,
       lng,

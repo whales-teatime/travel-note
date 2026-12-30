@@ -26,7 +26,7 @@ globalThis.__reviewEnv = {
   };
  }}
 };
-for(const [src,target] of [['lib/travel-groups.ts','audit-groups-lib.mjs'],['app/api/groups/route.ts','audit-groups.mjs'],['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
+for(const [src,target] of [['lib/memo-table.ts','audit-memo.mjs'],['lib/travel-groups.ts','audit-groups-lib.mjs'],['app/api/groups/route.ts','audit-groups.mjs'],['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
  const source=readFileSync(src,'utf8').replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__reviewEnv;').replace("'@/lib/plan-store'","'./audit-store.mjs'").replace("'@/lib/travel-groups'","'./audit-groups-lib.mjs'");
  writeFileSync(`.wrangler/${target}`,ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
 }
@@ -102,6 +102,15 @@ await test('pin color, distance bases, fuel and multi-destination survive save a
  assert.equal(loaded.stops[0].cardTitle,'점심');assert.equal(loaded.stops[0].name,base.stops[0].name);
  assert.equal(loaded.stops[0].pinColor,'#abc123');assert.equal(loaded.stops[0].costTotal,75000);assert.deepEqual(loaded.distanceBaseIds,['one']);assert.equal(loaded.fuelEfficiency,15.5);assert.equal(loaded.destinations.length,2);
  const copy=await call('POST',p.id,{action:'duplicate'});assert.equal(copy.status,201);assert.equal(copy.body.plan.editPolicy,'all');assert.equal(copy.body.plan.editPasswordProtected,false);assert.deepEqual(copy.body.plan.stops,loaded.stops);
+});
+await test('spreadsheet notes retain empty cells, quoted line breaks and surrounding text',async()=>{
+ const {memoBlocks}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
+ const memo='메모\n\t품목\t수량\n1\t"사과\n배"\t2\n2\t물\t\n끝';
+ assert.deepEqual(memoBlocks('\u2063물\n\u2063커피'),[[['물'],['커피']]]);
+ assert.deepEqual(memoBlocks(memo),['메모',[['','품목','수량'],['1','사과\n배','2'],['2','물','']],'끝']);
+ const p=(await call('POST',null,{...base,stops:[{...base.stops[0],memo}],notebook:{memo,packing:[],stock:[]}})).body;
+ const loaded=(await call('GET',p.id)).body.plan;
+ assert.equal(loaded.notebook.memo,memo);assert.equal(loaded.stops[0].memo,memo);
 });
 await test('trip notebook stays out of listings, survives legacy saves and copies, and respects editing rights',async()=>{
  const notebook={memo:'예약 번호',packing:[{name:'여권',done:true}],stock:[{name:'생수',count:0}]};
