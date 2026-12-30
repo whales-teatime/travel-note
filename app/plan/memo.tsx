@@ -6,7 +6,7 @@ import { useLanguage, tr } from '@/lib/i18n';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { clipboardRows, columnLabel, placeCells, readSheet, writeSheet } from '@/lib/memo-table';
-import { useMemoKeys, listEdit } from './memo-keys';
+import { useMemoKeys, listEdit, setBullet } from './memo-keys';
 import './memo.css';
 
 function Grid({rows}:{rows:string[][]}){
@@ -110,6 +110,24 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
     <div className="memo-panes">
       <div className="memo-pane memo-left">
         <div className="memo-head"><AlignLeft/>{t('메모','Note')}
+          {!readOnly&&<select className="memo-bullet" aria-label={t('말머리','List style')} defaultValue="" onChange={e=>{
+            const el=keys.root.current?.querySelector<HTMLTextAreaElement>('.memo-left textarea');
+            const style=e.currentTarget.value;
+            e.currentTarget.value='';
+            if(!el||!style)return;
+            keys.remember(el);
+            const change=setBullet(note,el.selectionStart,el.selectionEnd,style);
+            update(change.text,rows,'',change);
+          }}>
+            <option disabled value="">{t('말머리','List')}</option>
+            <option value="•">• {t('기본','Bullet')}</option>
+            <option value="▸">▸ {t('삼각형','Triangle')}</option>
+            <option value="→">→ {t('화살표','Arrow')}</option>
+            <option value="☐">☐ {t('할 일','To do')}</option>
+            <option value="☑">☑ {t('완료','Done')}</option>
+            <option value="1.">1. {t('번호','Numbered')}</option>
+            <option value="none">{t('말머리 제거','Remove')}</option>
+          </select>}
           {!mode&&<button type="button" aria-label={expand} title={expand} onClick={()=>setMode('both')}><Maximize2/>{t('크게 보기','Expand')}</button>}
         </div>
         <Textarea aria-label={title} readOnly={readOnly} rows={3} value={note}

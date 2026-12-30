@@ -102,3 +102,10 @@
   .memo-screen .sheet-grid table{min-width:100%}
   .memo-screen .memo-full .memo-panes{grid-template-rows:minmax(0,1fr) minmax(0,3fr);min-height:0}
 }
+
+.memo-left{container-type:inline-size}
+.memo-editor .memo-head .memo-bullet{width:70px;min-width:0;height:32px;padding:0 4px;border:1px solid #cfe3d7;border-radius:9px;background:#f5faf7;color:#166545;font:inherit;font-size:12px;cursor:pointer}
+@container (max-width:235px){
+  .memo-left .memo-head>svg{display:none}
+  .memo-editor .memo-left .memo-head button{font-size:0;gap:0}
+}

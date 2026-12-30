@@ -1,11 +1,28 @@
 import {useLayoutEffect, useRef, type KeyboardEvent, type ChangeEvent} from 'react';
 
-const item=/^( *)([-•◦▪]) /;
-function marker(depth:number){
+const item=/^( *)([-•◦▪▸→☐☑]|\d+\.) /;
+const shortcuts:Record<string,string>={'-':'•','*':'•','+':'•','>':'▸','->':'→','[]':'☐','[ ]':'☐','[x]':'☑'};
+export function setBullet(text:string,start:number,end:number,style:string){
+  const head=text.slice(0,start).lastIndexOf('\n')+1;
+  const stop=text.indexOf('\n',Math.max(start,end-1));
+  const block=text.slice(head,stop<0?text.length:stop);
+  let caret=start;
+  const next=block.split('\n').map((line,i)=>{
+    const old=line.match(item)?.[0]??line.match(/^ */)![0];
+    const indent=line.match(/^ */)![0];
+    const prefix=style==='none'?'':indent+(style==='1.'?(i+1)+'.':style)+' ';
+    if(!i)caret=head+prefix.length+Math.max(0,start-head-old.length);
+    return prefix+line.slice(old.length);
+  }).join('\n');
+  return {text:text.slice(0,head)+next+text.slice(head+block.length),start:start===end?caret:head,end:start===end?caret:head+next.length};
+}
+function marker(depth:number,style='•'){
+  if(!'-•◦▪'.includes(style))return '  '.repeat(depth)+style+' ';
   return '  '.repeat(depth)+'•◦▪'[depth%3]+' ';
 }
 
 export function listEdit(text:string,start:number,end:number,key:string,shift=false){
+  if(key==='Enter')return; // Let the textarea insert a plain newline, even on empty bullets.
   const head=text.slice(0,start).lastIndexOf('\n')+1;
   const before=text.slice(head,start);
   const match=text.slice(head).match(item);
@@ -13,33 +30,44 @@ export function listEdit(text:string,start:number,end:number,key:string,shift=fa
     const pos=from+insert.length;
     return {text:text.slice(0,from)+insert+text.slice(to),start:pos,end:pos};
   };
-  if(key===' '&&start===end&&/^ *-$/.test(before))
-    return cut(head,start,marker(Math.floor(before.length/2)));
+  if(key===' '&&start===end){
+    const token=before.trimStart();
+    if(Object.hasOwn(shortcuts,token))
+      return cut(head,start,marker(Math.floor((before.length-token.length)/2),shortcuts[token]));
+  }
   if(!match)return;
   const depth=Math.floor(match[1].length/2);
   const content=head+match[0].length;
   if(key==='Tab'){
-    const stop=text.indexOf('\n',Math.max(start,end-1));
-    const block=text.slice(head,stop<0?text.length:stop);
-    let delta=0,first=0;
-    const next=block.split('\n').map((line,i)=>{
-      const m=line.match(item);
-      if(!m)return line;
-      const level=Math.floor(m[1].length/2);
-      const prefix=marker(Math.max(0,level+(shift?-1:1)));
-      const diff=prefix.length-m[0].length;
-      if(!i)first=diff;
-      delta+=diff;
-      return prefix+line.slice(m[0].length);
-    }).join('\n');
+    const lines=text.slice(head).split('\n');
+    const selected=text.slice(head,Math.max(start,end-1)).split('\n').length;
+    let parent=Infinity,move=false,offset=head,delta=0,first=0;
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i],m=line.match(item);
+      const level=m?Math.floor(m[1].length/2):Infinity;
+      if(i>=selected&&(!m||level<=parent))break;
+      if(!m)parent=Infinity;
+      else{
+        if(level<=parent){
+          parent=level;
+          move=!shift||level>0;
+        }
+        if(move){
+          const prefix=marker(level+(shift?-1:1),m[2]);
+          const diff=prefix.length-m[0].length;
+          if(!i)first=diff;
+          if(offset<end)delta+=diff;
+          lines[i]=prefix+line.slice(m[0].length);
+        }
+      }
+      offset+=line.length+1;
+    }
     const a=start===head?head:Math.max(head,start+first);
-    return {text:text.slice(0,head)+next+text.slice(head+block.length),start:a,end:start===end?a:Math.max(a,end+delta)};
+    return {text:text.slice(0,head)+lines.join('\n'),start:a,end:start===end?a:Math.max(a,end+delta)};
   }
   if(start<content||shift)return;
-  if((key==='Backspace'&&start===content&&end===start)||
-     (key==='Enter'&&start===content&&end===start&&!text.slice(content).split('\n')[0].trim()))
-    return cut(head,content,depth?marker(depth-1):'');
-  if(key==='Enter')return cut(start,end,'\n'+marker(depth));
+  if(key==='Backspace'&&start===content&&end===start)
+    return cut(head,content,depth?marker(depth-1,match[2]):'');
 }
 
 type Field=HTMLTextAreaElement;
