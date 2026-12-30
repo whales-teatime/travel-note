@@ -103,6 +103,19 @@ await test('pin color, distance bases, fuel and multi-destination survive save a
  assert.equal(loaded.stops[0].pinColor,'#abc123');assert.equal(loaded.stops[0].costTotal,75000);assert.deepEqual(loaded.distanceBaseIds,['one']);assert.equal(loaded.fuelEfficiency,15.5);assert.equal(loaded.destinations.length,2);
  const copy=await call('POST',p.id,{action:'duplicate'});assert.equal(copy.status,201);assert.equal(copy.body.plan.editPolicy,'all');assert.equal(copy.body.plan.editPasswordProtected,false);assert.deepEqual(copy.body.plan.stops,loaded.stops);
 });
+await test('trip notebook stays out of listings, survives legacy saves and copies, and respects editing rights',async()=>{
+ const notebook={memo:'예약 번호',packing:[{name:'여권',done:true}],stock:[{name:'생수',count:0}]};
+ const p=(await call('POST',null,{...base,notebook,editPolicy:'owner'})).body;
+ assert.deepEqual((await call('GET',p.id)).body.plan.notebook,notebook);
+ assert.equal(JSON.stringify((await call('GET',null)).body).includes('예약 번호'),false);
+ assert.equal((await call('PUT',p.id,{...base,baseVersion:1,notebook})).status,403);
+ assert.equal((await call('PUT',p.id,{...base,editPolicy:'owner',baseVersion:1},p.editToken)).status,200);
+ assert.deepEqual((await call('POST',p.id,{action:'duplicate'},p.editToken)).body.plan.notebook,notebook);
+ const empty={memo:'',packing:[],stock:[]};
+ assert.equal((await call('PUT',p.id,{...base,baseVersion:2,notebook:empty},p.editToken)).status,200);
+ assert.deepEqual((await call('GET',p.id)).body.plan.notebook,empty);
+ assert.equal((await call('POST',null,{...base,notebook:{...notebook,stock:[{name:'물',count:-1}]}})).status,400);
+});
 await test('readers cannot save or delete an owner-only plan',async()=>{
  const p=await create();assert.equal((await call('PUT',p.id,{...base,baseVersion:1})).status,403);assert.equal((await call('DELETE',p.id,{})).status,403);
 });

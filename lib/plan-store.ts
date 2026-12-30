@@ -34,7 +34,25 @@ export type PlanDestination = {
   country?: string;
 };
 
+export type TripNotebook = {
+  memo: string;
+  packing: { name: string; done: boolean }[];
+  stock: { name: string; count: number }[];
+};
+
+function validNotebook(value: unknown): value is TripNotebook {
+  if (!value || typeof value !== 'object') return false;
+  const { memo, packing, stock } = value as TripNotebook;
+  const validName = (name: unknown) => typeof name === 'string' && name.length <= 80 && !!name.trim();
+  return typeof memo === 'string' && memo.length <= 5000
+    && Array.isArray(packing) && packing.length <= 100
+    && packing.every(item => validName(item?.name) && typeof item.done === 'boolean')
+    && Array.isArray(stock) && stock.length <= 100
+    && stock.every(item => validName(item?.name) && Number.isInteger(item.count) && item.count >= 0 && item.count <= 9999);
+}
+
 export type PlanInput = {
+  notebook?: TripNotebook;
   title: string;
   destination: string;
   startDate: string;
@@ -323,7 +341,14 @@ export function sanitizePlan(value: unknown): PlanInput | null {
   const distanceBaseIds = Array.isArray(source.distanceBaseIds)
     ? [...new Set(source.distanceBaseIds.filter(value => typeof value === 'string').map(value => value.slice(0, 100)).filter(id => validStopIds.has(id)))].slice(0, 500)
     : [];
-  return { title, destination, startDate, endDate, people, editPolicy, mapProvider, viewMode, distanceBaseIds, fuelEfficiency, fuelPrice, destinations, stops };
+  const book = source.notebook;
+  if (book !== undefined && !validNotebook(book)) return null;
+  const notebook = book && {
+    memo: book.memo,
+    packing: book.packing.map(({ name, done }) => ({ name, done })),
+    stock: book.stock.map(({ name, count }) => ({ name, count })),
+  };
+  return { title, destination, startDate, endDate, people, editPolicy, mapProvider, viewMode, distanceBaseIds, fuelEfficiency, fuelPrice, destinations, stops, notebook };
 }
 
 export function publicPlan(row: Record<string, unknown>) {
@@ -361,6 +386,7 @@ export function publicPlan(row: Record<string, unknown>) {
 export function fullPlan(row: Record<string, unknown>) {
   return {
     ...publicPlan(row),
+    notebook: row.notebook_json ? JSON.parse(textValue(row.notebook_json)) as TripNotebook : undefined,
     destinations: (() => {
       try { return JSON.parse(textValue(row.destinations_json, '[]')) as PlanDestination[]; } catch { return []; }
     })(),

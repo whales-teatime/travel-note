@@ -1,0 +1,64 @@
+
+.book-launch,.trip-book button,.trip-book [data-slot=dialog-title]{
+  display:flex;align-items:center;justify-content:center;gap:7px;font-weight:700
+}
+.book-launch,.trip-book button{cursor:pointer;min-height:36px;border-radius:11px}
+.panel-heading .book-launch{background:#fff;border:1px solid #d8e4dc;padding:0 11px;color:#1c6346;font-size:13px;box-shadow:0 2px 6px #19312208}
+.book-launch b{font:600 11px system-ui;background:#e9f6ee;border-radius:7px;padding:3px 5px}
+.trip-book[data-slot=dialog-content]{
+  width:min(480px,calc(100vw - 24px));max-width:none;height:min(590px,calc(100dvh - 24px));overflow:auto;
+  display:grid;grid-template-rows:auto auto minmax(145px,1fr) auto;padding:22px;gap:15px;
+  background:white;color:#19382a;border-radius:22px;box-shadow:0 20px 65px #172c2030
+}
+.trip-book svg{width:17px;height:17px;flex:none}
+.trip-book [data-slot=dialog-title]{justify-content:flex-start;font-size:21px}
+.trip-book [data-slot=dialog-title] svg{width:21px;height:21px;color:#188358}
+.trip-book header p{color:#60766b;font-size:12px;margin-top:4px}
+.trip-book nav{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:4px;border-radius:14px;background:#eef4f0}
+.trip-book nav button{color:#557064;font-size:13px}
+.trip-book nav [aria-pressed=true]{background:#fff;color:#106844;box-shadow:0 1px 6px #183d2621}
+.trip-book section,.book-writing{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.book-progress,.book-add,.trip-book li,.book-stepper,.trip-book footer{display:flex;align-items:center;gap:10px}
+.book-progress{font-size:12px;color:#157149}
+.book-progress progress{min-width:0;flex:1;height:6px;accent-color:#218c60;border:none;border-radius:8px;overflow:hidden}
+.book-progress progress::-webkit-progress-bar{background:#edf2ef}
+.book-progress progress::-webkit-progress-value{background:#279564;border-radius:8px}
+.book-add{border:1px solid #ceded4;padding:4px 5px 4px 12px;border-radius:13px}
+.book-add:focus-within,.book-writing textarea:focus{outline:2px solid #66ac8b}
+.book-add input{min-width:0;flex:1;font-size:16px;outline:none}
+.book-add input::placeholder{font-size:14px}
+.book-add button,.trip-book footer button:nth-child(2){background:#146342;color:white}
+.book-add button{width:36px}
+.trip-book button:disabled:not(.book-check){opacity:.45;cursor:default}
+.trip-book button:hover:not(:disabled){filter:brightness(.93)}
+.trip-book ul{overflow:auto;overscroll-behavior:contain;flex:1;min-height:0}
+.trip-book li{min-height:54px;border-bottom:1px solid #edf1ee;padding:6px 0;font-size:15px}
+.trip-book li>span,.trip-book .book-check{flex:1;min-width:0;overflow-wrap:anywhere}
+.trip-book .book-check{justify-content:flex-start;text-align:left;gap:10px}
+.book-check i{width:21px;height:21px;flex:none;display:grid;place-items:center;border-radius:7px;border:1px solid #b9cec2}
+.book-check[aria-pressed=true] i{background:#29855b;color:white;border-color:transparent}
+.book-check[aria-pressed=true] span{text-decoration:line-through;color:#73867b}
+.trip-book li.book-empty{height:100%;border:none;flex-direction:column;justify-content:center;color:#64796d;font-size:14px}
+.book-empty svg{width:35px;height:35px;color:#81a792}
+.book-stepper{background:#f3f7f4;gap:0;border-radius:11px}
+.book-stepper input{width:46px;text-align:center;font:600 16px system-ui}
+.book-stepper[data-empty=true]{color:#b5533c;background:#fff2eb}
+.book-stepper button,.trip-book .book-remove{width:34px;flex:none}
+.trip-book .book-remove{color:#73877e}
+.trip-book .book-remove:hover{color:#b5533c;background:#fff2eb}
+.book-undo{color:#106844;background:#edf8f1;padding:0 8px;font-size:12px;white-space:nowrap}
+.book-undo span{overflow:hidden;text-overflow:ellipsis}
+.book-writing textarea{resize:none;flex:1;min-height:85px;line-height:1.9;font-size:16px;background:#fffcf3;padding:14px;border-radius:13px}
+.book-writing small{text-align:right;color:#60766b}
+.trip-book footer{justify-content:flex-end;border-top:1px solid #e4ebe6;padding-top:12px}
+.trip-book footer button{padding:0 15px;min-height:40px;background:#f1f5f2}
+@media(max-width:480px){
+  .trip-book[data-slot=dialog-content]{padding:16px;gap:12px}
+  .trip-book nav button{gap:4px;font-size:12px}
+  .trip-book li{gap:6px}
+  .panel-heading .book-launch{padding:0 8px;font-size:12px}
+}
+
+.trip-book footer small{flex:1;color:#526c60;font-size:11px}
+.trip-book footer button{flex:none}
+.book-undo{min-width:0}

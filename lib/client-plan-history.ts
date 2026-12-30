@@ -28,7 +28,7 @@ function read(key: string, limit: number) {
 
 function write(key: string, items: LocalPlanSummary[], limit: number) {
   if (typeof window === 'undefined') return;
-  try { window.localStorage.setItem(key, JSON.stringify(items.slice(0, limit))); } catch { /* Storage can be unavailable in private browsing. */ }
+  try { window.localStorage.setItem(key, JSON.stringify(items.slice(0, limit).map(({id,title,destination,startDate,endDate,people})=>({id,title,destination,startDate,endDate,people})))); } catch { /* Storage can be unavailable in private browsing. */ }
 }
 
 export function readRecentPlans() { return read(RECENT_KEY, MAX_RECENT); }
