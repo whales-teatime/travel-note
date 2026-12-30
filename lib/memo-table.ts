@@ -29,12 +29,37 @@ export function memoBlocks(value:string) {
     }
     if(quoted||!hasTab){
       i=start;
-      // A single pasted column has no tabs. Separate it from ordinary prose.
-    if(lines[i].startsWith('\u2063')){rows.push([lines[i].slice(1)]);continue}
-    if(!lines[i].includes('\t')){flush();blocks.push(lines[i]);continue}
+      if(!lines[i].includes('\t')){flush();blocks.push(lines[i]);continue}
       rows.push(lines[i].split('\t'));
     }else rows.push([...row,cell]);
   }
   flush();
   return blocks;
+}
+
+export function splitMemo(value:string){
+  const notes:string[]=[],tables:string[]=[];
+  for(const block of memoBlocks(value)){
+    if(typeof block==='string')notes.push(block);
+    else tables.push(block.map(row=>row.length===1?row[0]:row.map(cell=>/[\t\n"]/.test(cell)?'"'+cell.replaceAll('"','""')+'"':cell).join('\t')).join('\n'));
+  }
+  return {note:notes.join('\n'),grid:tables.join('\n')};
+}
+
+// Keep the existing TSV storage format so older plans and clients still work.
+export function joinMemo(note:string,grid:string){
+  if(!grid)return note;
+  const lines=grid.split('\n');
+  let quoted=false;
+  const table=lines.map(line=>{
+    const continued=quoted;
+    if(!continued&&!line.includes('\t')&&(!line.startsWith('"')||line.endsWith('"')))return '\u2063'+line;
+    for(let j=0;j<line.length;j++){
+      if(line[j]!=='"')continue;
+      if(quoted&&line[j+1]==='"'){j++;continue}
+      if(quoted||j===0||line[j-1]==='\t')quoted=!quoted;
+    }
+    return line;
+  }).join('\n');
+  return note?note+'\n'+table:table;
 }

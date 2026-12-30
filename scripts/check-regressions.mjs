@@ -104,8 +104,13 @@ await test('pin color, distance bases, fuel and multi-destination survive save a
  const copy=await call('POST',p.id,{action:'duplicate'});assert.equal(copy.status,201);assert.equal(copy.body.plan.editPolicy,'all');assert.equal(copy.body.plan.editPasswordProtected,false);assert.deepEqual(copy.body.plan.stops,loaded.stops);
 });
 await test('spreadsheet notes retain empty cells, quoted line breaks and surrounding text',async()=>{
- const {memoBlocks}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
+ const {memoBlocks,splitMemo,joinMemo}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
  const memo='메모\n\t품목\t수량\n1\t"사과\n배"\t2\n2\t물\t\n끝';
+ assert.deepEqual(splitMemo(memo),{note:'메모\n끝',grid:'\t품목\t수량\n1\t"사과\n배"\t2\n2\t물\t'});
+ for(const grid of ['생수\t2\n커피\t3','물\n과자','"아침\n점심"\t2\n물\t','\t가격\n수량\t2','']){
+   const note='준비 메모\n\n장보기';
+   assert.deepEqual(splitMemo(joinMemo(note,grid)),{note,grid});
+ }
  assert.deepEqual(memoBlocks('\u2063물\n\u2063커피'),[[['물'],['커피']]]);
  assert.deepEqual(memoBlocks(memo),['메모',[['','품목','수량'],['1','사과\n배','2'],['2','물','']],'끝']);
  const p=(await call('POST',null,{...base,stops:[{...base.stops[0],memo}],notebook:{memo,packing:[],stock:[]}})).body;

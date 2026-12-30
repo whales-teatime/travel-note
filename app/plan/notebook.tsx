@@ -55,12 +55,12 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
       {total>0&&<b>{packed}/{total}</b>}
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="trip-book" initialFocus={false}>
+      <DialogContent className={page==='memo'?'trip-book writing-open':'trip-book'} initialFocus={false}>
         <header><DialogTitle><NotebookPen/>{name}</DialogTitle>
-          <DialogDescription>{editable?t('계획을 열 수 있는 사람에게 보여요.','Visible to everyone who can view this plan.'):t('보기 전용','View only')}</DialogDescription></header>
+          {!editable&&<DialogDescription>{t('보기 전용','View only')}</DialogDescription>}</header>
         <nav>{pages.map(({id,title,Icon})=><button key={id} aria-pressed={page===id} onClick={()=>setPage(id)}><Icon/>{title}</button>)}</nav>
         {page==='memo'?<div className="book-writing">
-          <MemoEditor large placeholder={t('예약 시간, 장보기 목록, 잊지 말아야 할 것들…','Reservations, shopping lists, reminders…')} readOnly={!editable} value={book.memo} onChange={memo=>update({memo})}/>
+          <MemoEditor large readOnly={!editable} value={book.memo} onChange={memo=>update({memo})}/>
           <small>{book.memo.length} / 5000</small>
         </div>:<section key={page}>
           {page==='packing'&&total>0&&<div className="book-progress">
@@ -70,7 +70,7 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
           {editable&&(book[page].length>=100?<small>{t('최대 100개까지 추가할 수 있어요.','Limit reached (100 items).')}</small>:
             <div className="book-add">
               <input ref={input} maxLength={80} autoComplete="off" enterKeyHint="done" aria-label={t('항목 이름','Item name')}
-                placeholder={page==='packing'?t('챙길 물건 추가 · 여권, 충전기','Add an item, e.g. passport'):t('물품 추가 · 생수, 종이컵','Add supplies, e.g. water')}
+                placeholder={page==='packing'?t('준비물 추가','Add item'):t('물품 추가','Add supply')}
                 value={draft[page]} onChange={e=>setDraft({...draft,[page]:e.target.value})}
                 onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();add()}}}/>
               <button onClick={add} aria-label={t('추가','Add')} disabled={!draft[page].trim()}><Plus/></button>
@@ -78,7 +78,7 @@ export function NotebookButton({book=empty,editable,saving,onChange,onSave}:Prop
           {undo?.page===page&&<button className="book-undo" onClick={()=>update(undo.before)}><Undo2/>{t('삭제 취소','Undo delete')} · <span>{undo.name}</span></button>}
           <ul>
             {!book[page].length&&<li className="book-empty">{page==='packing'?<Backpack/>:<Package/>}
-              {page==='packing'?t('아직 준비물이 없어요.','No packing items yet.'):t('등록한 물품이 없어요.','No supplies yet.')}
+              {page==='packing'?t('준비물 없음','No items'):t('물품 없음','No supplies')}
             </li>}
             {book[page].map((item,i)=><li key={i}>
               {'done' in item?<button className="book-check" aria-pressed={item.done} disabled={!editable}
