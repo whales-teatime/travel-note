@@ -2,27 +2,13 @@ import {useLayoutEffect, useRef, type KeyboardEvent, type ChangeEvent} from 'rea
 
 const item=/^( *)([-•◦▪▸→☐☑]|\d+\.) /;
 const shortcuts:Record<string,string>={'-':'•','*':'•','+':'•','>':'▸','->':'→','[]':'☐','[ ]':'☐','[x]':'☑'};
-export function setBullet(text:string,start:number,end:number,style:string){
-  const head=text.slice(0,start).lastIndexOf('\n')+1;
-  const stop=text.indexOf('\n',Math.max(start,end-1));
-  const block=text.slice(head,stop<0?text.length:stop);
-  let caret=start;
-  const next=block.split('\n').map((line,i)=>{
-    const old=line.match(item)?.[0]??line.match(/^ */)![0];
-    const indent=line.match(/^ */)![0];
-    const prefix=style==='none'?'':indent+(style==='1.'?(i+1)+'.':style)+' ';
-    if(!i)caret=head+prefix.length+Math.max(0,start-head-old.length);
-    return prefix+line.slice(old.length);
-  }).join('\n');
-  return {text:text.slice(0,head)+next+text.slice(head+block.length),start:start===end?caret:head,end:start===end?caret:head+next.length};
-}
+const levels='•◦→▪▸';
 function marker(depth:number,style='•'){
-  if(!'-•◦▪'.includes(style))return '  '.repeat(depth)+style+' ';
-  return '  '.repeat(depth)+'•◦▪'[depth%3]+' ';
+  const symbol=style==='-'||levels.includes(style)?levels[depth%levels.length]:style;
+  return '  '.repeat(depth)+symbol+' ';
 }
 
 export function listEdit(text:string,start:number,end:number,key:string,shift=false){
-  if(key==='Enter')return; // Let the textarea insert a plain newline, even on empty bullets.
   const head=text.slice(0,start).lastIndexOf('\n')+1;
   const before=text.slice(head,start);
   const match=text.slice(head).match(item);
@@ -33,7 +19,7 @@ export function listEdit(text:string,start:number,end:number,key:string,shift=fa
   if(key===' '&&start===end){
     const token=before.trimStart();
     if(Object.hasOwn(shortcuts,token))
-      return cut(head,start,marker(Math.floor((before.length-token.length)/2),shortcuts[token]));
+      return cut(head,start,token.endsWith('>')?before.slice(0,-token.length)+shortcuts[token]+' ':marker(Math.floor((before.length-token.length)/2),shortcuts[token]));
   }
   if(!match)return;
   const depth=Math.floor(match[1].length/2);
@@ -66,6 +52,11 @@ export function listEdit(text:string,start:number,end:number,key:string,shift=fa
     return {text:text.slice(0,head)+lines.join('\n'),start:a,end:start===end?a:Math.max(a,end+delta)};
   }
   if(start<content||shift)return;
+  if(key==='Enter'){
+    const symbol=match[2];
+    const next=symbol==='☑'?'☐':/^\d{1,8}\.$/.test(symbol)?(parseInt(symbol,10)+1)+'.':symbol;
+    return cut(start,end,'\n'+match[1]+next+' ');
+  }
   if(key==='Backspace'&&start===content&&end===start)
     return cut(head,content,depth?marker(depth-1,match[2]):'');
 }

@@ -46,35 +46,43 @@ const {default:uiPayload}=await import(pathToFileURL(`${process.cwd()}/.wrangler
 const afterAdminUnlock=(policy)=>({tripSettings:{editPolicy:policy},passwordConfigured:true,planPassword:'',planPasswordAuth:'',planPasswordTouched:false,editPasswordAuth:'',editPasswordTouched:false,editPasswordConfigured:policy==='password',editPassword:''});
 const results=[];
 async function test(name,fn){try{await fn();results.push({name,pass:true})}catch(e){results.push({name,pass:false,detail:e.message})}}
-await test('memo bullets support indentation and leave Enter to the textarea',async()=>{
+await test('Enter continues the same memo level even on empty bullets',async()=>{
  const {listEdit}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo-keys.mjs'));
  assert.equal(listEdit('-',1,1,' ').text,'• ');
- assert.equal(listEdit('• 쌀',3,3,'Enter'),undefined);
+ assert.equal(listEdit('• 쌀',3,3,'Enter').text,'• 쌀\n• ');
  assert.equal(listEdit('• 쌀\n• 고기',0,8,'Tab').text,'  ◦ 쌀\n  ◦ 고기');
- assert.equal(listEdit('  ◦ ',4,4,'Enter'),undefined);
- assert.equal(listEdit('• ',2,2,'Enter'),undefined);
+ assert.equal(listEdit('  ◦ ',4,4,'Enter').text,'  ◦ \n  ◦ ');
+ assert.equal(listEdit('• ',2,2,'Enter').text,'• \n• ');
  assert.equal(listEdit('  ◦ ',4,4,'Tab',true).text,'• ');
+ assert.equal(listEdit('쌀',1,1,'Enter'),undefined);
+ assert.equal(listEdit('  ◦ A',5,5,'Enter',true),undefined);
+ assert.equal(listEdit('    → A',7,7,'Enter').text,'    → A\n    → ');
  assert.equal(listEdit('쌀',1,1,'Tab'),undefined);
 });
-await test('memo marker changes preserve indentation and support selections',async()=>{
- const {listEdit,setBullet}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo-keys.mjs'));
- for(const [token,symbol] of [['->','→'],['>','▸'],['[]','☐'],['[x]','☑']]){
-   assert.equal(listEdit(token,token.length,token.length,' ').text,symbol+' ');
-   assert.equal(listEdit(symbol+' ',2,2,'Tab').text,'  '+symbol+' ');
+await test('nested markers follow depth in both directions and preserve task and number markers',async()=>{
+ const {listEdit}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo-keys.mjs'));
+ let line='• A';
+ for(const [i,symbol] of ['◦','→','▪','▸','•'].entries()){
+   line=listEdit(line,line.length,line.length,'Tab').text;
+   assert.equal(line,'  '.repeat(i+1)+symbol+' A');
  }
- assert.equal(setBullet('• A\nB',0,5,'1.').text,'1. A\n2. B');
- assert.equal(setBullet('  → A',5,5,'☑').text,'  ☑ A');
- assert.equal(setBullet('  → A',5,5,'none').text,'A');
+ for(const symbol of '▸▪→◦•'){
+   line=listEdit(line,line.length,line.length,'Tab',true).text;
+   assert.equal(line.trimStart(),symbol+' A');
+ }
+ for(const symbol of ['☐','☑','1.']){
+   assert.equal(listEdit(symbol+' A',2,2,'Tab').text,'  '+symbol+' A');
+ }
 });
 await test('Tab moves the entire memo subtree without selecting or flattening descendants',async()=>{
  const {listEdit}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo-keys.mjs'));
  const src='• A\n  ◦ B\n    → C\n  ☐ D\n• E';
- const moved='  ◦ A\n    ▪ B\n      → C\n    ☐ D\n• E';
+ const moved='  ◦ A\n    → B\n      ▪ C\n    ☐ D\n• E';
  assert.deepEqual(listEdit(src,3,3,'Tab'),{text:moved,start:5,end:5});
  assert.equal(listEdit(moved,5,5,'Tab',true).text,src);
  assert.equal(listEdit(src,3,3,'Tab',true).text,src);
  assert.deepEqual(listEdit(src,0,3,'Tab'),{text:moved,start:0,end:5});
- assert.equal(listEdit(src,9,9,'Tab').text,'• A\n    ▪ B\n      → C\n  ☐ D\n• E');
+ assert.equal(listEdit(src,9,9,'Tab').text,'• A\n    → B\n      ▪ C\n  ☐ D\n• E');
  assert.equal(listEdit('• A\nplain\n  ◦ B',3,3,'Tab').text,'  ◦ A\nplain\n  ◦ B');
 });
 await test('multiline cells round trip next to a nested list',async()=>{
