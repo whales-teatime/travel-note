@@ -96,9 +96,10 @@ await test('verified editor can remove the edit password without removing viewin
  assert.equal(viewer.body.canEdit,true);
 });
 await test('pin color, distance bases, fuel and multi-destination survive save and duplicate',async()=>{
- const input={...base,editPolicy:'all',viewMode:'distance',distanceBaseIds:['one'],fuelEfficiency:15.5,fuelPrice:1650,stops:[{...base.stops[0],pinColor:'#aBc123',costBasis:'person',costPerPerson:15000,costTotal:75000}],destinations:[{id:'seoul',name:'서울',startDate:base.startDate,endDate:base.startDate},{id:'busan',name:'부산',startDate:base.endDate,endDate:base.endDate}]};
+ const input={...base,editPolicy:'all',viewMode:'distance',distanceBaseIds:['one'],fuelEfficiency:15.5,fuelPrice:1650,stops:[{...base.stops[0],cardTitle:' 점심 ',pinColor:'#aBc123',costBasis:'person',costPerPerson:15000,costTotal:75000}],destinations:[{id:'seoul',name:'서울',startDate:base.startDate,endDate:base.startDate},{id:'busan',name:'부산',startDate:base.endDate,endDate:base.endDate}]};
  const p=(await call('POST',null,input)).body;
  const loaded=(await call('GET',p.id)).body.plan;
+ assert.equal(loaded.stops[0].cardTitle,'점심');assert.equal(loaded.stops[0].name,base.stops[0].name);
  assert.equal(loaded.stops[0].pinColor,'#abc123');assert.equal(loaded.stops[0].costTotal,75000);assert.deepEqual(loaded.distanceBaseIds,['one']);assert.equal(loaded.fuelEfficiency,15.5);assert.equal(loaded.destinations.length,2);
  const copy=await call('POST',p.id,{action:'duplicate'});assert.equal(copy.status,201);assert.equal(copy.body.plan.editPolicy,'all');assert.equal(copy.body.plan.editPasswordProtected,false);assert.deepEqual(copy.body.plan.stops,loaded.stops);
 });

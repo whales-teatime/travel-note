@@ -15,6 +15,7 @@ export type PlanStop = {
   naverLink?: string;
   mapProvider?: 'naver' | 'google' | 'osm';
   placeId?: string;
+  cardTitle?: string;
   pinColor?: string;
   costPerPerson?: number;
   costTotal?: number;
@@ -255,6 +256,8 @@ export function sanitizeStops(value: unknown, startDate = '', endDate = ''): Pla
       lat,
       lng,
     };
+    const cardTitle = textValue(source.cardTitle).trim().slice(0, 60);
+    if (cardTitle) stop.cardTitle = cardTitle;
     if (source.customLocation) stop.customLocation = true;
     if (typeof source.naverLink === 'string') stop.naverLink = source.naverLink.slice(0, 500);
     if (source.mapProvider === 'google' || source.mapProvider === 'naver' || source.mapProvider === 'osm') stop.mapProvider = source.mapProvider;
