@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { AlignLeft, Table2, Undo2, Plus, Minus, Maximize2, Minimize2 } from 'lucide-react';
 import { useLanguage, tr } from '@/lib/i18n';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { clipboardRows, columnLabel, placeCells, readSheet, writeSheet } from '@/lib/memo-table';
+import { useMemoKeys, listEdit } from './memo-keys';
 import './memo.css';
 
 function Grid({rows}:{rows:string[][]}){
@@ -47,19 +48,25 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
   const r=Math.min(selection[0],Math.max(0,rows.length-1)),c=Math.min(selection[1],width-1);
   const title=large?t('여행 메모','Trip notes'):t('메모','Note');
   const table=t('표','Table');
-  const update=(text:string,cells:string[][])=>{
+  const keys=useMemoKeys(value,raw=>{setUndo(null);setWarning(false);onChange(raw)},readOnly);
+  const update=(text:string,cells:string[][],group='',restore?:{start:number;end:number;cell?:string})=>{
     const raw=writeSheet({note:text,rows:cells});
     if(raw.length>5000){setWarning(true);return false}
-    setWarning(false);onChange(raw);
+    setWarning(false);keys.save(raw,group,restore);
     return true;
   };
+  const pendingFocus=useRef<number[]|null>(null);
   const focus=(i:number,j:number)=>{
+    pendingFocus.current=[i,j];
     select([i,j]);
-    requestAnimationFrame(()=>{
+  };
+  useLayoutEffect(()=>{
+    if(pendingFocus.current){
+      const [i,j]=pendingFocus.current;pendingFocus.current=null;
       const el=sheet.current?.querySelector<HTMLTextAreaElement>('[data-cell="'+i+'-'+j+'"]');
       el?.focus({preventScroll:true});el?.select();el?.scrollIntoView({block:'nearest',inline:'nearest'});
-    });
-  };
+    }
+  });
   const replace=(cells:string[][],i:number,j:number)=>{
     if(!update(note,cells))return;
     setUndo({rows,at:[r,c]});focus(i,j);
@@ -99,14 +106,28 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
   const compact=width*rows.length>5000;
   const expand=t('메모 크게 보기','Expand note');
   const zoom=t('표 크게 보기','Expand table');
-  const editor=<div className={'memo-editor '+(large||mode?'memo-full':'memo-field')}>
+  const editor=<div ref={keys.root} className={'memo-editor '+(large||mode?'memo-full':'memo-field')}>
     <div className="memo-panes">
       <div className="memo-pane memo-left">
         <div className="memo-head"><AlignLeft/>{t('메모','Note')}
           {!mode&&<button type="button" aria-label={expand} title={expand} onClick={()=>setMode('both')}><Maximize2/>{t('크게 보기','Expand')}</button>}
         </div>
         <Textarea aria-label={title} readOnly={readOnly} rows={3} value={note}
-          onChange={e=>update(e.target.value,rows)}/>
+          onSelect={e=>keys.remember(e.currentTarget)}
+          onKeyDown={e=>{
+            const change=keys.key(e);
+            if(change)update(change.text,rows,'',change);
+          }}
+          onChange={e=>{
+            const el=e.currentTarget, input=e.nativeEvent as InputEvent;
+            const at=el.selectionStart-1;
+            if(!input.isComposing&&input.inputType==='insertText'&&input.data===' '&&at>=0){
+              const change=listEdit(el.value.slice(0,at)+el.value.slice(at+1),at,at,' ');
+              if(change){update(change.text,rows,'',change);return}
+            }
+            const typing=keys.typing(e);
+            if(update(el.value,rows,typing.group))typing.after();
+          }}/>
       </div>
       <div className="memo-pane memo-right" ref={sheet}>
         <div className="memo-head"><Table2/>{table}
@@ -132,10 +153,16 @@ export function MemoEditor({value,onChange,readOnly,large}:Props){
                   {Array.from({length:compact?row.length:width},(_,j)=><td key={j} data-active={i===r&&j===c}>
                     <textarea aria-label={columnLabel(j)+(i+1)} data-cell={i+'-'+j} rows={1} spellCheck={false}
                       placeholder={!rows.length?t('셀 붙여넣기','Paste cells'):undefined} value={row[j]??''} onFocus={()=>select([i,j])}
-                      onChange={e=>{if(update(note,placeCells(rows,[[e.target.value]],i,j)))setUndo(null)}}
+                      onSelect={e=>keys.remember(e.currentTarget)}
+                      onChange={e=>{
+                        const typing=keys.typing(e);
+                        if(update(note,placeCells(rows,[[e.target.value]],i,j),typing.group))typing.after();
+                      }}
                       onPaste={e=>paste(e,i,j)}
                       onKeyDown={e=>{
-                        if(e.nativeEvent.isComposing||e.altKey||e.ctrlKey||e.metaKey)return;
+                        const change=keys.key(e);
+                        if(change)update(note,placeCells(rows,[[change.text]],i,j),'',change);
+                        if(e.nativeEvent.isComposing||e.key==='Process'||e.altKey||e.ctrlKey||e.metaKey)return;
                         const step=e.shiftKey?-1:1;
                         if(e.key==='Enter'){
                           e.preventDefault();

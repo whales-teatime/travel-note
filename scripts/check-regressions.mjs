@@ -26,7 +26,7 @@ globalThis.__reviewEnv = {
   };
  }}
 };
-for(const [src,target] of [['lib/memo-table.ts','audit-memo.mjs'],['lib/travel-groups.ts','audit-groups-lib.mjs'],['app/api/groups/route.ts','audit-groups.mjs'],['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
+for(const [src,target] of [['app/plan/memo-keys.ts','audit-memo-keys.mjs'],['lib/memo-table.ts','audit-memo.mjs'],['lib/travel-groups.ts','audit-groups-lib.mjs'],['app/api/groups/route.ts','audit-groups.mjs'],['lib/plan-save.ts','audit-save.mjs'],['lib/plan-store.ts','audit-store.mjs'],['app/api/plans/route.ts','audit-list.mjs'],['app/api/plans/[id]/route.ts','audit-detail.mjs']]){
  const source=readFileSync(src,'utf8').replace("import { env } from 'cloudflare:workers';",'const env=globalThis.__reviewEnv;').replace("'@/lib/plan-store'","'./audit-store.mjs'").replace("'@/lib/travel-groups'","'./audit-groups-lib.mjs'");
  writeFileSync(`.wrangler/${target}`,ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText);
 }
@@ -46,6 +46,22 @@ const {default:uiPayload}=await import(pathToFileURL(`${process.cwd()}/.wrangler
 const afterAdminUnlock=(policy)=>({tripSettings:{editPolicy:policy},passwordConfigured:true,planPassword:'',planPasswordAuth:'',planPasswordTouched:false,editPasswordAuth:'',editPasswordTouched:false,editPasswordConfigured:policy==='password',editPassword:''});
 const results=[];
 async function test(name,fn){try{await fn();results.push({name,pass:true})}catch(e){results.push({name,pass:false,detail:e.message})}}
+await test('memo bullets continue, indent, outdent and exit without consuming ordinary Tab',async()=>{
+ const {listEdit}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo-keys.mjs'));
+ assert.equal(listEdit('-',1,1,' ').text,'• ');
+ assert.equal(listEdit('• 쌀',3,3,'Enter').text,'• 쌀\n• ');
+ assert.equal(listEdit('• 쌀\n• 고기',0,8,'Tab').text,'  ◦ 쌀\n  ◦ 고기');
+ assert.equal(listEdit('  ◦ ',4,4,'Enter').text,'• ');
+ assert.equal(listEdit('• ',2,2,'Enter').text,'');
+ assert.equal(listEdit('쌀',1,1,'Tab'),undefined);
+});
+await test('multiline cells round trip next to a nested list',async()=>{
+ const {readSheet,writeSheet}=await import(pathToFileURL(process.cwd()+'/.wrangler/audit-memo.mjs'));
+ for(const rows of [[['a\nb']],[['a','b\nc'],['d','e']]]){
+   const data={note:'• 식사\n  ◦ 쌀',rows};
+   assert.deepEqual(readSheet(writeSheet(data)),data);
+ }
+});
 await test('admin backend auth succeeds; wrong admin denied',async()=>{const p=await create('owner','audit-view');const yes=await call('POST',p.id,{password:'audit-only-master'});assert.equal(yes.status,200);assert.equal(yes.body.canEdit,true);assert.equal((await call('POST',p.id,{password:'wrong-admin'})).status,401)});
 for(const policy of ['owner','password'])await test(`admin unlock then UI save succeeds (${policy})`,async()=>{const p=await create(policy,'audit-view');const unlocked=await call('POST',p.id,{password:'audit-only-master'});assert.equal(unlocked.body.canEdit,true);assert.ok(unlocked.cookie);const r=await call('PUT',p.id,{...base,editPolicy:policy,baseVersion:1,...uiPayload(planAuthPayload,afterAdminUnlock(policy))},undefined,unlocked.cookie);assert.equal(r.status,200)});
 await test('admin save preserves original view password (all policy)',async()=>{const p=await create('all','audit-view');const unlocked=await call('POST',p.id,{password:'audit-only-master'});const r=await call('PUT',p.id,{...base,editPolicy:'all',baseVersion:1,...uiPayload(planAuthPayload,afterAdminUnlock('all'))},undefined,unlocked.cookie);assert.equal(r.status,200);assert.equal((await call('POST',p.id,{password:'audit-view'})).status,200)});
